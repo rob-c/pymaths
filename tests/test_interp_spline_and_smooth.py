@@ -1,0 +1,83 @@
+"""Unit tests for pymaths.interp splines, smoothers, and SuperSmoother."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from pymaths.interp import (
+    CUBIC,
+    QUINTIC,
+    Delaunay,
+    Spline,
+    TriangulationError,
+    approx1,
+    collapse_ties,
+    design_matrix,
+    evenly_spread,
+    fit_spline,
+    knot_positions,
+    ksmooth,
+    lowess,
+    save_text,
+    smooth,
+    spread,
+    supsmu,
+    use_error_type,
+)
+
+
+def test_cubic_and_quintic_splines_reproduce_polynomials() -> None:
+    xs, _step = evenly_spread(0.0, 4.0, 9)
+    ys = [x**3 - 2.0 * x + 1.0 for x in xs]
+    c = Spline(CUBIC, xs, ys, option="b1e1", ends=(-2.0, 46.0))
+    q = Spline(QUINTIC, xs, ys, option="b1e1b2e2", ends=(-2.0, 46.0, 0.0, 24.0))
+    for t in (0.25, 1.3, 2.7, 3.8):
+        expected = t**3 - 2.0 * t + 1.0
+        assert c.Eval(t) == pytest.approx(expected, abs=1e-10)
+        assert q.Eval(t) == pytest.approx(expected, abs=1e-10)
+        assert c.Derivative(t) == pytest.approx(3.0 * t**2 - 2.0, abs=1e-9)
+    assert "double" in save_text(c, "s.C")
+
+
+def test_weighted_spline_fit_recovers_smooth_curve() -> None:
+    centres = np.linspace(0.5, 19.5, 40)
+    truth = 200.0 * np.exp(-0.15 * centres)
+    errors = np.sqrt(truth)
+    knots = knot_positions(centres, 6)
+    mat = design_matrix(centres, knots, CUBIC)
+    assert mat.shape == (40, 6)
+    fitted = fit_spline(centres, truth, errors, knots, CUBIC)
+    assert fitted.chi2 < 0.01
+    rebuilt = Spline(CUBIC, knots, fitted.heights)
+    assert rebuilt.Eval(5.0) == pytest.approx(200.0 * np.exp(-0.75), rel=1e-3)
+
+
+def test_smoothers_approx_ksmooth_lowess_and_supsmu() -> None:
+    x = np.array([1.0, 2.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+    y = np.array([2.0, 3.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0])
+    cx, cy = collapse_ties(x, y, 1)
+    assert len(cx) == 7 and cy[1] == pytest.approx(4.0)
+    assert approx1(2.5, 0.0, cx, cy, 1, 0.0, 0.0) == pytest.approx(5.0)
+    grid = spread(1.0, 7.0, 7)
+    km = ksmooth(cx, cy, grid, 1, 2.5)
+    assert km.shape == (7,)
+    lo = lowess(cx, cy, 0.6, 0, 0.0)
+    assert lo == pytest.approx(cy, abs=1e-10)
+    w = np.ones_like(cx)
+    sm, _ = smooth(cx, cy, w, 0.5, 1, 1e-12)
+    assert len(sm) == len(cx)
+    su = supsmu(cx, cy, w, 1, 0.0, 0.0)
+    assert su == pytest.approx(cy, abs=1e-6)
+
+
+def test_custom_error_type_seam_for_delaunay() -> None:
+    class _CustomError(ValueError):
+        pass
+
+    use_error_type(_CustomError)
+    try:
+        surface = Delaunay([0.0, 1.0, 2.0], [0.0, 1.0, 2.0], [1.0, 2.0, 3.0])
+        assert surface.triangles.shape == (0, 3)
+    finally:
+        use_error_type(TriangulationError)

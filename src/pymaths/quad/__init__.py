@@ -25,6 +25,7 @@ literature and in every implementation a reader will compare against.
 
 from __future__ import annotations
 
+from .gauss import folded_both, folded_down, folded_up, gauss, gauss_legendre, legendre_nodes
 from .infinite import qagi, qagil, qagiu
 from .kronrod import DBL_EPSILON, DBL_MIN, Rule, qk21, rescale_error
 from .minimize1d import BrentMinimizer, minim_brent, minim_step
@@ -64,7 +65,13 @@ __all__ = [
     "Vegas",
     "Workspace",
     "brent_root",
+    "folded_both",
+    "folded_down",
+    "folded_up",
+    "gauss",
+    "gauss_legendre",
     "integrate",
+    "legendre_nodes",
     "minim_brent",
     "minim_step",
     "monte_carlo",

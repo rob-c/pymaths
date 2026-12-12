@@ -42,6 +42,9 @@ from . import (
     distributions as distributions,
 )
 from . import (
+    goodness as goodness,
+)
+from . import (
     legendres as legendres,
 )
 from . import (
@@ -120,6 +123,7 @@ __all__ = [
     "ellint_1",
     "ellint_2",
     "expint",
+    "goodness",
     "incomplete_gamma",
     "incomplete_gamma_c",
     "kolmogorov_prob",

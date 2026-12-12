@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .kronrod import DBL_EPSILON, DBL_MIN, qk21
+from .kronrod import DBL_EPSILON, DBL_MIN, Rule, qk21
 from .qelg import DBL_MAX, Table
 from .workspace import Workspace
 
@@ -19,6 +19,9 @@ __all__ = ["qags"]
 
 #: What QAGS answers: the integral, its error, and GSL's status.
 Answer = tuple[float, float, int]
+
+#: A Gauss-Kronrod rule: a function over an interval, to its estimate and the figures beside it.
+Kronrod = Callable[[Callable[[float], float], float, float], Rule]
 
 #: The status GSL returns: success, and the failures by their ``GSL_E...`` names.
 SUCCESS, EMAXITER, EROUND, ESING, EDIVERGE, EFAILED = 0, 11, 18, 21, 22, 5
@@ -32,23 +35,28 @@ def _too_small(a1: float, a2: float, b2: float) -> bool:
 class _State:
     """The loop's running figures, as ``qags`` keeps them in locals."""
 
-    def __init__(self, result0: float, abserr0: float) -> None:
+    def __init__(self, result0: float, abserr0: float, rule: Kronrod = qk21) -> None:
         self.area, self.errsum = result0, abserr0
         self.res_ext, self.err_ext = result0, DBL_MAX
         self.ertest = self.large_errors = self.correc = 0.0
         self.ktmin = self.round1 = self.round2 = self.round3 = 0
         self.error_type = self.error_type2 = 0
         self.extrapolate = self.disallow = False
+        self.rule = rule
 
 
 def _first(f: Callable[[float], float], a: float, b: float, epsabs: float, epsrel: float,
-           limit: int, ws: Workspace) -> tuple[Answer | None, tuple[float, ...]]:  # fmt: skip
-    """The 21-point rule over the whole range - and the answer, if that is already it."""
-    first = qk21(f, a, b)
+           limit: int, ws: Workspace, rule: Kronrod = qk21,
+           rounding: int = 100) -> tuple[Answer | None, tuple[float, ...]]:  # fmt: skip
+    """The rule over the whole range - and the answer, if that is already it.
+
+    ``rounding`` is how many epsilons of ``|f|``'s integral count as roundoff: QAGS's 100.
+    """
+    first = rule(f, a, b)
     result0, abserr0, resabs0, resasc0 = first
     ws.set_initial(result0, abserr0)
     tolerance = max(epsabs, epsrel * abs(result0))
-    if abserr0 <= 100 * DBL_EPSILON * resabs0 and abserr0 > tolerance:
+    if abserr0 <= rounding * DBL_EPSILON * resabs0 and abserr0 > tolerance:
         return (result0, abserr0, EROUND), first
     if (abserr0 <= tolerance and abserr0 != resasc0) or abserr0 == 0.0:
         return (result0, abserr0, SUCCESS), first
@@ -58,18 +66,23 @@ def _first(f: Callable[[float], float], a: float, b: float, epsabs: float, epsre
 
 
 def qags(f: Callable[[float], float], a: float, b: float, epsabs: float, epsrel: float,
-         limit: int = 1000) -> tuple[float, float, int]:  # fmt: skip
-    """The integral of ``f`` over ``[a, b]``, its error, and GSL's status."""
+         limit: int = 1000, rule: Kronrod = qk21) -> Answer:  # fmt: skip
+    """The integral of ``f`` over ``[a, b]``, its error, and GSL's status.
+
+    ``rule`` is QAGS's 21-point one; the infinite ranges hand in the 15-point one.
+    """
     if epsabs <= 0 and (epsrel < 50 * DBL_EPSILON or epsrel < 0.5e-28):
         raise ValueError("GSL's QAGS cannot achieve that tolerance: with no absolute tolerance, "
                          "the relative one must be at least 50 times the double's epsilon")
     ws = Workspace(limit, a, b)
-    done, (result0, abserr0, resabs0, _) = _first(f, a, b, epsabs, epsrel, limit, ws)
+    done, (result0, abserr0, resabs0, _) = _first(
+        f, a, b, epsabs, epsrel, limit, ws, rule
+    )
     if done is not None:
         return done
     table = Table()
     table.append(result0)
-    s = _State(result0, abserr0)
+    s = _State(result0, abserr0, rule)
     positive = abs(result0) >= (1 - 50 * DBL_EPSILON) * resabs0
     finished = _loop(f, ws, s, table, epsabs, epsrel, limit)
     if finished or s.err_ext == DBL_MAX:
@@ -120,8 +133,8 @@ def _bisect(f: Callable[[float], float], ws: Workspace, s: _State,
     level = ws.level[ws.i] + 1
     a1, b1 = a_i, 0.5 * (a_i + b_i)
     a2, b2 = b1, b_i
-    area1, error1, _abs1, resasc1 = qk21(f, a1, b1)
-    area2, error2, _abs2, resasc2 = qk21(f, a2, b2)
+    area1, error1, _abs1, resasc1 = s.rule(f, a1, b1)
+    area2, error2, _abs2, resasc2 = s.rule(f, a2, b2)
     area12, error12 = area1 + area2, error1 + error2
     s.errsum = s.errsum + error12 - e_i
     s.area = s.area + area12 - r_i

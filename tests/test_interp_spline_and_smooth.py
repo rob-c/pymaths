@@ -138,3 +138,16 @@ def test_a_cubic_spline_rounds_its_multiply_adds_as_root_does_on_arm64(monkeypat
         spline = Spline(CUBIC, xs, ys, option, (0.3, -0.7))
         rows = [spline.coefficients(i)[2:5] for i in range(5)]
         assert (*rows, (spline.Eval(1.234), spline.Derivative(1.234))) == expected
+
+
+def test_the_matrix_of_a_spline_fit_is_rounded_as_each_spline_of_it_is(monkeypatch) -> None:
+    """The one pass over every column is a speed, and no approximation, fused or not."""
+    from pymaths import contraction
+
+    knots = np.array([0.25, 5.125, 10.0, 14.875, 19.75])
+    centres = np.arange(0.25, 20.0, 0.5)
+    for fuses in (True, False):
+        monkeypatch.setattr(contraction, "CONTRACTS", fuses)
+        for order in (CUBIC, QUINTIC):
+            columns = [Spline(order, knots, unit).values(centres) for unit in np.eye(5)]
+            assert np.array_equal(design_matrix(centres, knots, order), np.transpose(columns))

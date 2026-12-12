@@ -896,7 +896,7 @@ def _sampled(points: np.ndarray[Any, Any], xs: np.ndarray[Any, Any],
     coefficients = table[at]
     total = coefficients[..., -1]
     for power in range(coefficients.shape[-1] - 2, -1, -1):
-        total = coefficients[..., power] + positioned[:, None] * total
+        total = fmuladd(positioned[:, None], total, coefficients[..., power])
     return np.asarray(total, dtype=float)
 
 

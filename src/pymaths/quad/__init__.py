@@ -25,12 +25,18 @@ literature and in every implementation a reader will compare against.
 
 from __future__ import annotations
 
+from .infinite import qagi, qagil, qagiu
 from .kronrod import DBL_EPSILON, DBL_MIN, Rule, qk21, rescale_error
 from .minimize1d import BrentMinimizer, minim_brent, minim_step
+from .montecarlo import Miser, Uniforms, Vegas
+from .montecarlo import plain as monte_carlo
+from .qag import Integral, qag
 from .qags import EDIVERGE, EFAILED, EMAXITER, EROUND, ESING, SUCCESS, Answer, qags
 from .qelg import DBL_MAX, Table
+from .qng import ETOL, qng
 from .rootfinder import FoundRoot, NotFound, root_by_scan
 from .roots import brent_root
+from .rules import RULE_POINTS, RULES, qk15, qk31, qk41, qk51, qk61
 from .workspace import Workspace
 
 __all__ = [
@@ -42,20 +48,38 @@ __all__ = [
     "EMAXITER",
     "EROUND",
     "ESING",
+    "ETOL",
+    "RULES",
+    "RULE_POINTS",
     "SUCCESS",
     "Answer",
     "BrentMinimizer",
     "FoundRoot",
+    "Integral",
+    "Miser",
     "NotFound",
     "Rule",
     "Table",
+    "Uniforms",
+    "Vegas",
     "Workspace",
     "brent_root",
     "integrate",
     "minim_brent",
     "minim_step",
+    "monte_carlo",
+    "qag",
+    "qagi",
+    "qagil",
+    "qagiu",
     "qags",
+    "qk15",
     "qk21",
+    "qk31",
+    "qk41",
+    "qk51",
+    "qk61",
+    "qng",
     "rescale_error",
     "root_by_scan",
 ]

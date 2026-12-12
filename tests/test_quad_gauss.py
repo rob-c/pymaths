@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from pymaths.contraction import CONTRACTS
 from pymaths.quad import (
     folded_both,
     folded_down,
@@ -86,3 +87,22 @@ def test_an_interval_that_cannot_be_met_is_said_so_and_the_others_still_are() ->
     assert met.tolist() == [False, True]
     assert totals[0] == gauss(lambda x: 1 / x, 0.0, 1.0, *TIGHT)[0]
     assert totals[1] == gauss(lambda x: 1 / x, 1.0, 2.0, *TIGHT)[0]
+
+
+def turn_on(x):
+    return 0.8 / (1 + np.exp((25.0 - x) / 0.05))
+
+
+@pytest.mark.parametrize(
+    ("ends", "precision", "wanted"),
+    [((10.0, 50.0), 1e-12, "0x1.4p+4"), ((24.0, 25.5), 1e-6, "0x1.999a13761ce9dp-2")],
+)
+def test_the_rule_is_root_s_own_to_the_last_bit_where_its_compiler_fuses(
+    ends, precision, wanted
+) -> None:
+    with np.errstate(over="ignore"):
+        totals, met = gauss_many(turn_on, [ends[0]], [ends[1]], precision, precision)
+        alone = gauss(turn_on, *ends, precision, precision)[0]
+    assert met.all()
+    assert totals[0] == alone
+    assert alone == pytest.approx(float.fromhex(wanted), rel=0.0 if CONTRACTS else 1e-14, abs=0)

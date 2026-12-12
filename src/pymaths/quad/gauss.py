@@ -15,6 +15,8 @@ from typing import Any
 
 import numpy as np
 
+from ..contraction import fmuladd
+
 __all__ = [
     "folded_both", "folded_down", "folded_up", "gauss", "gauss_legendre", "gauss_many",
     "legendre_nodes",
@@ -43,7 +45,7 @@ def _pairs(f: Callable[[float], float], centre: float, half: float, nodes: Seque
     total = 0.0
     for node, weight in zip(nodes, weights, strict=True):
         away = half * node
-        total += weight * (f(centre + away) + f(centre - away))
+        total = fmuladd(weight, f(centre + away) + f(centre - away), total)
     return total
 
 
@@ -62,7 +64,7 @@ def gauss(f: Callable[[float], float], a: float, b: float, epsabs: float,
         centre, half = 0.5 * (high + low), 0.5 * (high - low)
         s8 = _pairs(f, centre, half, X8, W8)
         s16 = half * _pairs(f, centre, half, X16, W16)
-        error = abs(s16 - half * s8)
+        error = abs(fmuladd(-half, s8, s16))
         if error <= epsabs or error <= epsrel * abs(s16):
             total += s16
             if high == b:
@@ -82,7 +84,7 @@ def _pairs_of_many(f: Callable[[Any], Any], centre: Any, half: Any, nodes: Seque
     up, down = values.reshape(2, len(nodes), len(half))
     total = np.zeros(len(half))
     for at, weight in enumerate(weights):
-        total += weight * (up[at] + down[at])
+        total = fmuladd(weight, up[at] + down[at], total)
     return total
 
 
@@ -104,7 +106,7 @@ def gauss_many(f: Callable[[Any], Any], a: Any, b: Any, epsabs: float,
         centre, half = 0.5 * (high[at] + low[at]), 0.5 * (high[at] - low[at])
         s8 = _pairs_of_many(f, centre, half, X8, W8)
         s16 = half * _pairs_of_many(f, centre, half, X16, W16)
-        error = abs(s16 - half * s8)
+        error = abs(fmuladd(-half, s8, s16))
         good = (error <= epsabs) | (error <= epsrel * abs(s16))
         lost = ~good & (1.0 + shortest[at] * abs(half) == 1)
         totals[at[good]] += s16[good]

@@ -240,3 +240,26 @@ def test_the_uniforms_are_gsl_s_and_a_zero_is_passed_over() -> None:
     drawn._drawn = iter([0, 2147483648, 0xFFFFFFFF, 10])
     assert drawn.uniform_pos() == 0.5
     assert drawn.uniform_int(4) == 0
+
+
+def test_vegas_keeps_the_last_iterations_own_error_beside_the_averages() -> None:
+    """ROOT's ``Sigma()``, for two calls that go on from one another, to its printed digits."""
+    grid, rng = Vegas(), Uniforms()
+    found = []
+    for _ in range(2):
+        value, error = grid.integrate(
+            lambda x: math.exp(x[0] * x[1]), [0.0, 0.0], [1.0, 2.0], 5000, rng
+        )
+        found.append((value, error, grid.sigma))
+    assert found[0] == pytest.approx(
+        (3.6839908348568189, 0.00026463638636868266, 0.00056373797205125451), rel=1e-11
+    )
+    assert found[1] == pytest.approx(
+        (3.6837515022056313, 0.00025319071521767532, 0.00056503249138178035), rel=1e-11
+    )
+
+
+def test_vegas_has_no_error_to_keep_of_a_function_that_is_nothing() -> None:
+    grid = Vegas()
+    assert grid.integrate(lambda x: 0.0, [0.0], [1.0], 100, Uniforms())[0] == 0.0
+    assert grid.sigma == 0.0

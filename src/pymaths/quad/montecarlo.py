@@ -243,6 +243,8 @@ class Vegas:
     mode: int = IMPORTANCE
     #: The chi-squared per degree of freedom of the iterations' weighted average.
     chisq: float = 0.0
+    #: The error of the last iteration alone, before it is averaged with the others.
+    sigma: float = 0.0
     _edges: list[list[float]] = field(default_factory=list, repr=False)
     _boxes: int = 1
     _calls_per_box: int = 2
@@ -266,6 +268,7 @@ class Vegas:
         answer = (0.0, 0.0)
         for iteration in range(self.iterations):
             integral, variance, spread = sampler.iteration(self)
+            self.sigma = math.sqrt(variance) if variance > 0 else 0.0
             answer = self._averaged(integral, variance, answer, iteration)
             self._edges = [
                 _refined(edges, weights, self.alpha)

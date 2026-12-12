@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from pymaths.contraction import contracts
-from pymaths.shapes import breit_wigner, chebyshev, gaus, landau_pdf
+from pymaths.shapes import bigaussian_pdf, breit_wigner, chebyshev, gaus, landau_pdf
 
 #: How close a number ROOT printed is: the two machines' ``exp`` differ in the last place, so
 #: bit-exactness is only claimed where the value is a quotient of exacts (``1``, ``0``, ``1e30``).
@@ -119,3 +119,20 @@ def test_the_landau_is_roots_in_every_region(x, value):
 @pytest.mark.parametrize(("degree", "value"), CHEBYSHEVS)
 def test_a_chebyshev_series_is_summed_from_the_lowest_polynomial(degree, value):
     assert as_root_has_it(chebyshev(0.37, *SERIES[: degree + 1]), value)
+
+
+#: Two variables, the two widths, ``rho`` and the two middles, and ``bigaussian_pdf`` of them.
+BIGAUSSIANS = """
+0x1.ca7768419999ap-3 0x1.09cb6e5399999p+0 0x1.5ab429bb66666p+0 0x1.591684804ccccp+0
+-0x1.658dd18cp-2 0x1.571c7f55cccccp+0 0x1.bd218a6cccccdp-3 0x1.ffa5570fb088ep-5
+0x1.2e7d8a0066666p+1 0x1.101f8e0a4cccdp+0 0x1.063892b54p+1 0x1.0f37793799999p+1
+-0x1.993dcc35cccccp-1 0x1.3b19d8bbcp+1 0x1.c2d1c31eccccdp-2 0x1.c81e57b08708ap-5
+0x1.2263d7b68p+1 0x1.509fb40f8p+0 0x1.8ca53e29p+0 0x1.9356706fb3333p+0
+-0x1.58d3a758p-2 0x1.9c24eabd99999p+0 0x1.1008c66066666p+1 0x1.df793d35f47ddp-5
+""".split()
+
+
+@pytest.mark.parametrize("row", [BIGAUSSIANS[at : at + 8] for at in (0, 8, 16)])
+def test_two_correlated_normals_are_roots(row):
+    *given, value = row
+    assert as_root_has_it(bigaussian_pdf(*map(float.fromhex, given)), value)

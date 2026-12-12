@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
+from functools import partial
 from typing import Any as Any
 
 import numpy as np
@@ -82,33 +83,50 @@ def _ratio(region: int, v: Array) -> Array:
     return _horner(LANDAU_P[region], v) / _horner(LANDAU_Q[region], v)
 
 
-def _landau_left(v: Array) -> list[Array]:
-    """The density by the formulas of the two regions left of ``-1``."""
-    u_left = libm.exp(v + 1.0)
-    series = _horner((1.0, *LANDAU_A1), u_left)
-    far_left = 0.3989422803 * libm.exp(fmuladd(-0.5, v + 1.0, -1.0 / u_left)) * series
-    far_left = np.where(u_left < 1e-10, 0.0, far_left)
-    u_near = libm.exp(-v - 1.0)
-    front = libm.exp(fmuladd(-0.5, v + 1.0, -u_near))
-    return [far_left, front * _horner(LANDAU_P[0], v) / _horner(LANDAU_Q[0], v)]
+def _landau_far_left(v: Array) -> Array:
+    u = libm.exp(v + 1.0)
+    density = 0.3989422803 * libm.exp(fmuladd(-0.5, v + 1.0, -1.0 / u))
+    return np.where(u < 1e-10, 0.0, density * _horner((1.0, *LANDAU_A1), u))
 
 
-def _landau_right(v: Array) -> list[Array]:
-    """The density by the formulas of the regions from ``-1`` rightwards."""
-    inverse = 1 / v
-    tails = [inverse * inverse * _horner(LANDAU_P[region], inverse)
-             / _horner(LANDAU_Q[region], inverse) for region in (3, 4, 5)]  # fmt: skip
-    u_far = 1 / (v - v * libm.log(v) / (v + 1))
-    far_right = u_far * u_far * _horner((1.0, *LANDAU_A2), u_far)
-    return [_ratio(1, v), _ratio(2, v), *tails, far_right]
+def _landau_left(v: Array) -> Array:
+    front = libm.exp(fmuladd(-0.5, v + 1.0, -libm.exp(-v - 1.0)))
+    return front * _horner(LANDAU_P[0], v) / _horner(LANDAU_Q[0], v)
+
+
+def _landau_tail(region: int, v: Array) -> Array:
+    u = 1 / v
+    return u * u * _horner(LANDAU_P[region], u) / _horner(LANDAU_Q[region], u)
+
+
+def _landau_far_right(v: Array) -> Array:
+    u = 1 / (v - v * libm.log(v) / (v + 1))
+    return u * u * _horner((1.0, *LANDAU_A2), u)
+
+
+#: ``DENLAN``'s formula for each of its regions, left to right.
+_LANDAU_REGIONS = (
+    _landau_far_left, _landau_left, partial(_ratio, 1), partial(_ratio, 2),
+    partial(_landau_tail, 3), partial(_landau_tail, 4), partial(_landau_tail, 5),
+    _landau_far_right,
+)  # fmt: skip
+
+
+def _denlan(v: Array) -> Array:
+    """The density at each place, by its own region's formula alone."""
+    found = np.empty(v.shape)
+    regions = np.searchsorted(LANDAU_EDGES, v, side="right")
+    for region in np.unique(regions):
+        within = regions == region
+        found[within] = _LANDAU_REGIONS[region](v[within])
+    return found
 
 
 def landau_pdf(x: Array, xi: Array = 1.0, x0: Array = 0.0) -> Array:
     """``ROOT::Math::landau_pdf``: the Landau density, located at ``x0``, of scale ``xi``."""
     v = (np.asarray(x, np.float64) - x0) / np.where(np.asarray(xi) > 0, xi, 1.0)
     with np.errstate(all="ignore"):
-        regions = _landau_left(v) + _landau_right(v)
-    chosen = np.select([v < edge for edge in LANDAU_EDGES], regions[:-1], regions[-1])
+        chosen = _denlan(v)
     return np.where(np.asarray(xi) <= 0, 0.0, chosen / np.where(np.asarray(xi) > 0, xi, 1.0))
 
 
@@ -206,8 +224,8 @@ def bigaussian_pdf(
     """``ROOT::Math::bigaussian_pdf``: two correlated normals, ``rho`` their correlation."""
     u = (np.asarray(x, np.float64) - x0) / sigmax
     v = (np.asarray(y, np.float64) - y0) / sigmay
-    c = 1.0 - rho * rho
-    z = u * u - 2.0 * rho * u * v + v * v
+    c = fmuladd(-np.asarray(rho, np.float64), rho, 1.0)
+    z = fmuladd(v, v, fmuladd(u, u, -(2.0 * rho * u * v)))
     return 1.0 / (2 * math.pi * sigmax * sigmay * np.sqrt(c)) * libm.exp(-z / (2.0 * c))
 
 

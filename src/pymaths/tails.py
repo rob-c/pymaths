@@ -19,6 +19,8 @@ from typing import Any as Any
 
 import numpy as np
 
+from .contraction import fmuladd
+
 __all__ = [
     "chisquare_quantile",
     "incomplete_gamma",
@@ -95,7 +97,7 @@ def _polynomial(x: float, coefficients: tuple[float, ...]) -> float:
     """Cephes's ``polevl``: the polynomial with these coefficients, highest first."""
     total = coefficients[0]
     for coefficient in coefficients[1:]:
-        total = total * x + coefficient
+        total = fmuladd(total, x, coefficient)
     return total
 
 
@@ -103,7 +105,7 @@ def _monic(x: float, coefficients: tuple[float, ...]) -> float:
     """Cephes's ``p1evl``: the same with a leading coefficient of one left unwritten."""
     total = x + coefficients[0]
     for coefficient in coefficients[1:]:
-        total = total * x + coefficient
+        total = fmuladd(total, x, coefficient)
     return total
 
 
@@ -140,19 +142,19 @@ def log_gamma(x: float) -> float:
         return _log_gamma_small(x)
     if x > MAXLGM:
         return math.inf
-    q = (x - 0.5) * math.log(x) - x + LS2PI
+    q = fmuladd(x - 0.5, math.log(x), -x) + LS2PI
     if x > 1.0e8:
         return q
     p = 1.0 / (x * x)
     if x >= 1000.0:
-        return q + ((7.9365079365079365079365e-4 * p - 2.7777777777777777777778e-3) * p
-                    + 0.0833333333333333333333) / x  # fmt: skip
+        first = fmuladd(7.9365079365079365079365e-4, p, -2.7777777777777777777778e-3)
+        return q + fmuladd(first, p, 0.0833333333333333333333) / x
     return q + _polynomial(p, STIRLING) / x
 
 
 def _prefactor(a: float, x: float) -> float:
     """``x**a * exp(-x) / Gamma(a)``, or zero where its logarithm is below a double's."""
-    found = a * math.log(x) - x - log_gamma(a)
+    found = fmuladd(a, math.log(x), -x) - log_gamma(a)
     return 0.0 if found < -MAXLOG else math.exp(found)
 
 
@@ -211,7 +213,7 @@ def _continued_fraction(a: float, x: float) -> float:
         y += 1.0
         z += 2.0
         yc = y * c
-        pk, qk = pkm1 * z - pkm2 * yc, qkm1 * z - qkm2 * yc
+        pk, qk = fmuladd(pkm1, z, -(pkm2 * yc)), fmuladd(qkm1, z, -(qkm2 * yc))
         # A denominator of zero keeps the answer and carries on, as Cephes does.
         r = pk / qk if qk else answer
         change = abs((answer - r) / r) if qk else 1.0
@@ -254,8 +256,10 @@ def _wilson_hilferty(p: float, ndf: float, g: float, cp: float) -> float:
 
     x = statistics.NormalDist().inv_cdf(p)
     p1 = AS91[2] / ndf
-    ch = ndf * (x * math.sqrt(p1) + 1 - p1) ** 3
-    return -2 * (math.log(1 - p) - cp * math.log(0.5 * ch) + g) if ch > AS91[6] * ndf + 6 else ch
+    ch = ndf * (fmuladd(x, math.sqrt(p1), 1.0) - p1) ** 3
+    if ch <= fmuladd(AS91[6], ndf, 6.0):
+        return ch
+    return -2 * (fmuladd(-cp, math.log(0.5 * ch), math.log(1 - p)) + g)
 
 
 def _poly(x: float, *at: int) -> float:
@@ -267,16 +271,17 @@ def _nested(x: float, *terms: float) -> float:
     """``terms[0] + x * (terms[1] + x * (...))``, innermost first, as Horner evaluates it."""
     found = terms[-1]
     for term in reversed(terms[:-1]):
-        found = term + x * found
+        found = fmuladd(x, found, term)
     return found
 
 
 def _as91_guess(ch: float, a: float, cp: float) -> float:
     """One step of AS 91's iteration of its first guess, ``a`` the parts that do not move."""
-    p1 = 1 + ch * (AS91[7] + ch)
-    p2 = ch * (AS91[9] + ch * (AS91[8] + ch))
-    t = -0.5 + (AS91[7] + 2 * ch) / p1 - (AS91[9] + ch * (AS91[10] + 3 * ch)) / p2
-    return ch - (1 - math.exp(a + 0.5 * ch + cp * 0.6931471806) * p2 / p1) / t
+    p1 = fmuladd(ch, AS91[7] + ch, 1.0)
+    p2 = ch * fmuladd(ch, AS91[8] + ch, AS91[9])
+    t = -0.5 + fmuladd(2.0, ch, AS91[7]) / p1 - _nested(ch, AS91[9], AS91[10], 3.0) / p2
+    power = fmuladd(cp, 0.6931471806, fmuladd(0.5, ch, a))
+    return ch - (1 - math.exp(power) * p2 / p1) / t
 
 
 def _as91_start(p: float, ndf: float, g: float) -> float:
@@ -295,8 +300,8 @@ def _as91_high(a: float, b: float, cp: float) -> float:
     """AS 91's Taylor series, its terms past the first: ``s2 .. s6`` nested in ``b``."""
     s2 = _poly(a, 24, 29, 32, 33, 35) / AS91[37]
     s3 = _poly(a, 19, 25, 28, 31) / AS91[37]
-    s4 = (_poly(a, 20, 27, 34) + cp * _poly(a, 22, 30, 36)) / AS91[38]
-    s5 = (_poly(a, 13, 21) + cp * _poly(a, 18, 26)) / AS91[37]
+    s4 = fmuladd(cp, _poly(a, 22, 30, 36), _poly(a, 20, 27, 34)) / AS91[38]
+    s5 = fmuladd(cp, _poly(a, 18, 26), _poly(a, 13, 21)) / AS91[37]
     s6 = _poly(cp, 15, 23, 16) / AS91[38]
     return _nested(-b, s2, s3, s4, s5, s6)
 
@@ -304,11 +309,13 @@ def _as91_high(a: float, b: float, cp: float) -> float:
 def _as91_step(ch: float, p: float, xx: float, g: float) -> float:
     """One step of AS 91's seventh-order Taylor series towards the quantile."""
     cp, p1 = xx - 1, 0.5 * ch
-    t = (p - incomplete_gamma(xx, p1)) * math.exp(xx * 0.6931471806 + g + p1 - cp * math.log(ch))
+    power = fmuladd(-cp, math.log(ch), fmuladd(xx, 0.6931471806, g) + p1)
+    t = (p - incomplete_gamma(xx, p1)) * math.exp(power)
     b = t / ch
     a = 0.5 * t - b * cp
     s1 = _poly(a, 19, 17, 14, 13, 12, 11) / AS91[24]
-    return ch + t * (1 + 0.5 * t * s1 - b * cp * (s1 - b * _as91_high(a, b, cp)))
+    series = fmuladd(-(b * cp), fmuladd(-b, _as91_high(a, b, cp), s1), fmuladd(0.5 * t, s1, 1.0))
+    return fmuladd(t, series, ch)
 
 
 def chisquare_quantile(p: float, ndf: float) -> float:
@@ -325,7 +332,7 @@ def chisquare_quantile(p: float, ndf: float) -> float:
     if ndf >= math.log(p) * (-AS91[5]):
         ch = _as91_start(p, ndf, g)
     else:
-        ch = (p * xx * math.exp(g + xx * 0.6931471806)) ** (1.0 / xx)
+        ch = (p * xx * math.exp(fmuladd(xx, 0.6931471806, g))) ** (1.0 / xx)
         if ch < 5e-7:
             return float(ch)
     for _ in range(20):

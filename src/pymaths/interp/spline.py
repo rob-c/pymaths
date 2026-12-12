@@ -24,6 +24,8 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
+from ..contraction import fmuladd
+
 __all__ = [
     "CUBIC",
     "QUINTIC",
@@ -76,12 +78,12 @@ class CubicKnot(Knot):
     def value(self, at: float) -> float:
         """``TSplinePoly3::Eval``: the cubic at ``at``, by Horner's rule."""
         dx = at - self.x
-        return self.y + dx * (self.b + dx * (self.c + dx * self.d))
+        return fmuladd(dx, fmuladd(dx, fmuladd(dx, self.d, self.c), self.b), self.y)
 
     def slope(self, at: float) -> float:
         """``TSplinePoly3::Derivative``: its first derivative at ``at``."""
         dx = at - self.x
-        return self.b + dx * (2 * self.c + 3 * self.d * dx)
+        return fmuladd(dx, fmuladd(2.0, self.c, 3 * self.d * dx), self.b)
 
 
 class QuinticKnot(Knot):
@@ -92,12 +94,14 @@ class QuinticKnot(Knot):
     def value(self, at: float) -> float:
         """``TSplinePoly5::Eval``: the quintic at ``at``, by Horner's rule."""
         dx = at - self.x
-        return self.y + dx * (self.b + dx * (self.c + dx * (self.d + dx * (self.e + dx * self.f))))
+        inner = fmuladd(dx, fmuladd(dx, fmuladd(dx, self.f, self.e), self.d), self.c)
+        return fmuladd(dx, fmuladd(dx, inner, self.b), self.y)
 
     def slope(self, at: float) -> float:
         """``TSplinePoly5::Derivative``: its first derivative at ``at``."""
         dx = at - self.x
-        return self.b + dx * (2 * self.c + dx * (3 * self.d + dx * (4 * self.e + dx * 5 * self.f)))
+        bend = dx * fmuladd(4.0, self.e, dx * (5 * self.f))
+        return fmuladd(dx, fmuladd(2.0, self.c, dx * fmuladd(3.0, self.d, bend)), self.b)
 
 
 #: Either order's polynomial, which is what a knot of a spline is: the order it belongs to
@@ -173,6 +177,34 @@ class Spline:
             _boundaries(self, option, prescribed)
         self.np = len(self.knots)
         _coefficients(self)
+
+    @classmethod
+    def restored(cls, order: int, rows: Sequence[Sequence[float]], span: tuple[float, float], *,
+                 kstep: bool = False, delta: float = -1.0, conditions: tuple[int, int] = (0, 0),
+                 ends: tuple[float, float] = (0.0, 0.0)) -> Spline:  # fmt: skip
+        """A spline made before, from what was kept of it: for each knot what
+        :meth:`coefficients` gives, which are taken as they are and not worked out again."""
+        made = cls.__new__(cls)
+        made.order, made.kstep, made.delta = order, bool(kstep), float(delta)
+        made.xmin, made.xmax = float(span[0]), float(span[1])
+        made.knots = [_KNOTS[order](float(row[0]), float(row[1])) for row in rows]
+        for knot, row in zip(made.knots, rows, strict=True):
+            for name, value in zip("bcdef", row[2:], strict=False):
+                setattr(knot, name, float(value))
+        made.np = len(made.knots)
+        made._beg, made._end = conditions
+        made._valbeg, made._valend = ends
+        return made
+
+    @property
+    def conditions(self) -> tuple[int, int]:
+        """Which derivative is prescribed at each end: the first, the second, or 0 for none."""
+        return self._beg, self._end
+
+    @property
+    def ends(self) -> tuple[float, float]:
+        """The values prescribed there."""
+        return self._valbeg, self._valend
 
     def GetNp(self) -> int:
         """How many knots the spline has, the ones a boundary option added included."""
@@ -381,15 +413,16 @@ def _left_row(spline: Spline) -> None:
         knots[0].b, knots[0].d, knots[0].c = spline._valbeg, 1.0, 0.0
     elif spline._beg == 2:  # a second derivative prescribed there
         knots[0].d, knots[0].c = 2.0, 1.0
-        knots[0].b = 3.0 * knots[1].d - knots[1].c / 2.0 * spline._valbeg
+        knots[0].b = fmuladd(3.0, knots[1].d, -(knots[1].c / 2.0 * spline._valbeg))
     elif count == 2:  # no condition at the left end, and only two knots
         knots[0].d = knots[0].c = 1.0
         knots[0].b = 2.0 * knots[1].d
     else:  # the not-a-knot condition
         knots[0].d = knots[2].c
         knots[0].c = knots[1].c + knots[2].c
-        knots[0].b = ((knots[1].c + 2.0 * knots[0].c) * knots[1].d * knots[2].c
-                      + knots[1].c * knots[1].c * knots[2].d) / knots[0].c
+        weighted = fmuladd(2.0, knots[0].c, knots[1].c) * knots[1].d
+        knots[0].b = fmuladd(weighted, knots[2].c,
+                             knots[1].c * knots[1].c * knots[2].d) / knots[0].c
 
 
 def _right_row(spline: Spline) -> float | None:
@@ -407,7 +440,7 @@ def _right_row(spline: Spline) -> float | None:
         knots[last].b = spline._valend
         return None
     if spline._end == 2:
-        knots[last].b = 3.0 * knots[last].d + knots[last].c / 2.0 * spline._valend
+        knots[last].b = fmuladd(3.0, knots[last].d, knots[last].c / 2.0 * spline._valend)
         knots[last].d = 2.0
         return -1.0 / knots[last - 1].d
     return _last_not_a_knot(spline)
@@ -418,9 +451,9 @@ def _interior_rows(spline: Spline) -> None:
     knots, last = spline.knots, spline.np - 1
     for m in range(1, last):
         g = -knots[m + 1].c / knots[m - 1].d
-        knots[m].b = g * knots[m - 1].b + 3.0 * (knots[m].c * knots[m + 1].d
-                                                 + knots[m + 1].c * knots[m].d)
-        knots[m].d = g * knots[m - 1].c + 2.0 * (knots[m].c + knots[m + 1].c)
+        across = fmuladd(knots[m].c, knots[m + 1].d, knots[m + 1].c * knots[m].d)
+        knots[m].b = fmuladd(g, knots[m - 1].b, 3.0 * across)
+        knots[m].d = fmuladd(g, knots[m - 1].c, 2.0 * (knots[m].c + knots[m + 1].c))
 
 
 def _last_not_a_knot(spline: Spline) -> float | None:
@@ -449,9 +482,10 @@ def _last_long_row(spline: Spline) -> float:
     """
     knots, last = spline.knots, spline.np - 1
     g = knots[last - 1].c + knots[last].c
-    knots[last].b = ((knots[last].c + 2.0 * g) * knots[last].d * knots[last - 1].c
-                     + knots[last].c * knots[last].c
-                     * (knots[last - 1].y - knots[last - 2].y) / knots[last - 1].c) / g
+    before = (knots[last].c * knots[last].c
+              * (knots[last - 1].y - knots[last - 2].y) / knots[last - 1].c)  # fmt: skip
+    weighted = fmuladd(2.0, g, knots[last].c) * knots[last].d
+    knots[last].b = fmuladd(weighted, knots[last - 1].c, before) / g
     knots[last].d = knots[last - 1].c
     return -g / knots[last - 1].d
 
@@ -459,15 +493,15 @@ def _last_long_row(spline: Spline) -> float:
 def _finished_row(spline: Spline, factor: float) -> None:
     """The two lines that finish Gauss elimination's forward pass at the last knot."""
     knots, last = spline.knots, spline.np - 1
-    knots[last].d = factor * knots[last - 1].c + knots[last].d
-    knots[last].b = (factor * knots[last - 1].b + knots[last].b) / knots[last].d
+    knots[last].d = fmuladd(factor, knots[last - 1].c, knots[last].d)
+    knots[last].b = fmuladd(factor, knots[last - 1].b, knots[last].b) / knots[last].d
 
 
 def _substituted(spline: Spline) -> None:
     """ROOT's ``L30``: substitute backwards, which is where the slopes end up in ``b``."""
     knots = spline.knots
     for j in range(spline.np - 2, -1, -1):
-        knots[j].b = (knots[j].b - knots[j].c * knots[j + 1].b) / knots[j].d
+        knots[j].b = fmuladd(-knots[j].c, knots[j + 1].b, knots[j].b) / knots[j].d
 
 
 def _interval_cubics(spline: Spline) -> None:
@@ -476,7 +510,7 @@ def _interval_cubics(spline: Spline) -> None:
     for i in range(1, spline.np):
         span = knots[i].c
         slope = (knots[i].y - knots[i - 1].y) / span
-        bend = knots[i - 1].b + knots[i].b - 2.0 * slope
+        bend = fmuladd(-2.0, slope, knots[i - 1].b + knots[i].b)
         knots[i - 1].c = (slope - knots[i - 1].b - bend) / span
         knots[i - 1].d = (bend / span) / span
 
@@ -862,7 +896,7 @@ def _sampled(points: np.ndarray[Any, Any], xs: np.ndarray[Any, Any],
     coefficients = table[at]
     total = coefficients[..., -1]
     for power in range(coefficients.shape[-1] - 2, -1, -1):
-        total = coefficients[..., power] + positioned[:, None] * total
+        total = fmuladd(positioned[:, None], total, coefficients[..., power])
     return np.asarray(total, dtype=float)
 
 

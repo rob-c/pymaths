@@ -174,6 +174,34 @@ class Spline:
         self.np = len(self.knots)
         _coefficients(self)
 
+    @classmethod
+    def restored(cls, order: int, rows: Sequence[Sequence[float]], span: tuple[float, float], *,
+                 kstep: bool = False, delta: float = -1.0, conditions: tuple[int, int] = (0, 0),
+                 ends: tuple[float, float] = (0.0, 0.0)) -> Spline:  # fmt: skip
+        """A spline made before, from what was kept of it: for each knot what
+        :meth:`coefficients` gives, which are taken as they are and not worked out again."""
+        made = cls.__new__(cls)
+        made.order, made.kstep, made.delta = order, bool(kstep), float(delta)
+        made.xmin, made.xmax = float(span[0]), float(span[1])
+        made.knots = [_KNOTS[order](float(row[0]), float(row[1])) for row in rows]
+        for knot, row in zip(made.knots, rows, strict=True):
+            for name, value in zip("bcdef", row[2:], strict=False):
+                setattr(knot, name, float(value))
+        made.np = len(made.knots)
+        made._beg, made._end = conditions
+        made._valbeg, made._valend = ends
+        return made
+
+    @property
+    def conditions(self) -> tuple[int, int]:
+        """Which derivative is prescribed at each end: the first, the second, or 0 for none."""
+        return self._beg, self._end
+
+    @property
+    def ends(self) -> tuple[float, float]:
+        """The values prescribed there."""
+        return self._valbeg, self._valend
+
     def GetNp(self) -> int:
         """How many knots the spline has, the ones a boundary option added included."""
         return self.np

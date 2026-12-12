@@ -81,3 +81,18 @@ def test_custom_error_type_seam_for_delaunay() -> None:
         assert surface.triangles.shape == (0, 3)
     finally:
         use_error_type(TriangulationError)
+
+
+def test_a_spline_is_restored_from_its_coefficients_without_working_them_out_again() -> None:
+    xs, ys = [0.0, 1.0, 2.5, 4.0], [1.0, 3.0, 2.0, 5.0]
+    for order in (CUBIC, QUINTIC):
+        made = Spline(order, xs, ys, "b1e1", (0.5, -1.0))
+        rows = [made.coefficients(i) for i in range(made.GetNp())]
+        rows[1] = (*rows[1][:2], 7.0, *rows[1][3:])  # one set by hand, as SetPointCoeff does
+        again = Spline.restored(
+            order, rows, (made.xmin, made.xmax), conditions=made.conditions, ends=made.ends
+        )
+        assert [again.coefficients(i) for i in range(again.GetNp())] == rows
+        assert (again.conditions, again.ends) == (made.conditions, (0.5, -1.0))
+        assert (again.xmin, again.xmax, again.delta, again.kstep) == (0.0, 4.0, -1.0, False)
+        assert again.Eval(3.0) == made.Eval(3.0)

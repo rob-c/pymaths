@@ -13,6 +13,9 @@ Four layers, one project:
 - **`pymaths.special`** — what GSL gives ROOT's `libMathMore`: the complete and
   incomplete elliptic integrals, the exponential integral `Ei`, Riemann's zeta
   and Lambert's W.
+- **`pymaths.multiroots`** — where several functions of as many variables are all
+  nothing, by the methods of GSL's `multiroots`: Powell's hybrid, Broyden's,
+  and Newton's plain and damped.
 - **`pymaths.beta`** — the regularized incomplete Beta function by Lentz's
   continued fraction and its inverse by bracketed Newton: the numbers every
   binomial confidence interval is quoted from.

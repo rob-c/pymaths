@@ -99,6 +99,9 @@ _WINDOW = 64
 #: array: the first candidate usually parts, and calling into the array algorithm for it costs
 #: more than a handful of scalar steps.
 _WALK = 8
+#: The largest array :func:`fma` works out a number at a time, which is quicker than the array
+#: algorithm's dozens of passes until there are about this many.
+_FEW = 128
 #: The smallest magnitude a product or a result may have for every step to stay exact: below
 #: it the product's rounding error, or the result, would be subnormal.
 _TINY = 2.0**-960
@@ -174,6 +177,9 @@ def fma(a: Any, b: Any, c: Any) -> Any:
     """``std::fma``: ``a * b + c`` rounded once - of numbers, or of arrays element by element."""
     if np.ndim(a) or np.ndim(b) or np.ndim(c):
         arrays = np.broadcast_arrays(*(np.asarray(x, dtype=np.float64) for x in (a, b, c)))
+        if arrays[0].size <= _FEW:
+            found = map(_scalar, *(x.ravel().tolist() for x in arrays))
+            return np.array(list(found), dtype=np.float64).reshape(arrays[0].shape)
         return _array_fma(*(np.array(x) for x in arrays))
     return _scalar(float(a), float(b), float(c))
 

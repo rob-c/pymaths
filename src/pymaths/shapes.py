@@ -14,10 +14,13 @@ what ``ROOT::Math::landau_pdf`` evaluates; the others are closed forms.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterator
 from typing import Any as Any
 
 import numpy as np
 from pyrandom import libm as libm
+
+from .contraction import fmuladd
 
 __all__ = [
     "gaus",
@@ -67,10 +70,11 @@ LANDAU_EDGES = (-5.5, -1.0, 1.0, 5.0, 12.0, 50.0, 300.0)
 
 
 def _horner(coefficients: tuple[float, ...], v: Array) -> Array:
-    """``c0 + (c1 + (c2 + ...)*v)*v``, nested the way ``DENLAN`` nests it."""
-    total = coefficients[-1]
+    """``c0 + (c1 + (c2 + ...)*v)*v``, nested the way ``DENLAN`` nests it, and fused
+    where the compiler fuses it."""
+    total: Array = coefficients[-1]
     for c in reversed(coefficients[:-1]):
-        total = c + total * v
+        total = fmuladd(total, v, c)
     return total
 
 
@@ -81,22 +85,21 @@ def _ratio(region: int, v: Array) -> Array:
 def _landau_left(v: Array) -> list[Array]:
     """The density by the formulas of the two regions left of ``-1``."""
     u_left = libm.exp(v + 1.0)
-    far_left = (
-        0.3989422803
-        * (libm.exp(-1 / u_left) / np.sqrt(u_left))
-        * (1 + (LANDAU_A1[0] + (LANDAU_A1[1] + LANDAU_A1[2] * u_left) * u_left) * u_left)
-    )
+    series = _horner((1.0, *LANDAU_A1), u_left)
+    far_left = 0.3989422803 * libm.exp(fmuladd(-0.5, v + 1.0, -1.0 / u_left)) * series
     far_left = np.where(u_left < 1e-10, 0.0, far_left)
-    u_near = libm.exp(-v - 1)
-    return [far_left, libm.exp(-u_near) * np.sqrt(u_near) * _ratio(0, v)]
+    u_near = libm.exp(-v - 1.0)
+    front = libm.exp(fmuladd(-0.5, v + 1.0, -u_near))
+    return [far_left, front * _horner(LANDAU_P[0], v) / _horner(LANDAU_Q[0], v)]
 
 
 def _landau_right(v: Array) -> list[Array]:
     """The density by the formulas of the regions from ``-1`` rightwards."""
     inverse = 1 / v
-    tails = [inverse * inverse * _ratio(region, inverse) for region in (3, 4, 5)]
+    tails = [inverse * inverse * _horner(LANDAU_P[region], inverse)
+             / _horner(LANDAU_Q[region], inverse) for region in (3, 4, 5)]  # fmt: skip
     u_far = 1 / (v - v * libm.log(v) / (v + 1))
-    far_right = u_far * u_far * (1 + (LANDAU_A2[0] + LANDAU_A2[1] * u_far) * u_far)
+    far_right = u_far * u_far * _horner((1.0, *LANDAU_A2), u_far)
     return [_ratio(1, v), _ratio(2, v), *tails, far_right]
 
 
@@ -209,15 +212,21 @@ def bigaussian_pdf(
 
 
 def chebyshev(x: Array, *coefficients: Array) -> Array:
-    """``ROOT::Math::ChebyshevN``: ``sum c_i T_i(x)``, by Clenshaw's recurrence as ROOT sums it."""
+    """``ROOT::Math::ChebyshevN``: ``sum c_i T_i(x)``, the lowest first, with each polynomial
+    made of the two before it."""
     x = np.asarray(x, np.float64)
-    if len(coefficients) == 1:
-        return coefficients[0] + 0.0 * x
-    if len(coefficients) == 2:
-        return coefficients[0] + coefficients[1] * x
-    d1: Array = 0.0
-    d2: Array = 0.0
-    y2 = 2.0 * x
-    for c in reversed(coefficients[1:]):
-        d1, d2 = y2 * d1 - d2 + c, d1
-    return x * d1 - d2 + coefficients[0]
+    total: Array = coefficients[0] + 0.0 * x
+    for polynomial, c in zip(_polynomials(x), coefficients[1:], strict=False):
+        total = fmuladd(c, polynomial, total)
+    return total
+
+
+def _polynomials(x: Array) -> Iterator[Array]:
+    """``T_1(x)``, ``T_2(x)`` and on: those up to the third written out, as ROOT writes them."""
+    yield x
+    before: Array = fmuladd(2.0 * x, x, -1.0)
+    yield before
+    latest: Array = fmuladd(4.0 * x * x, x, -(3.0 * x))
+    while True:
+        yield latest
+        before, latest = latest, fmuladd(2.0 * x, latest, -before)

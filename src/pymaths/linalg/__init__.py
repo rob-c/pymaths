@@ -10,7 +10,25 @@ reflections and rotations in the same order, so the same signs, and each multipl
 
 from __future__ import annotations
 
+from .cramer import LARGEST, invert_cramer
+from .lu import Factors, Singular, decompose_lu, diagonal_product, invert_lu, solve_lu
 from .principal import PrincipalComponents
+from .product import multiply
+from .svd import Unsettled, decompose_svd
 from .symmetric import eigen_symmetric
 
-__all__ = ["PrincipalComponents", "eigen_symmetric"]
+__all__ = [
+    "LARGEST",
+    "Factors",
+    "PrincipalComponents",
+    "Singular",
+    "Unsettled",
+    "decompose_lu",
+    "decompose_svd",
+    "diagonal_product",
+    "eigen_symmetric",
+    "invert_cramer",
+    "invert_lu",
+    "multiply",
+    "solve_lu",
+]

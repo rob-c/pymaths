@@ -112,7 +112,7 @@ def _tridiagonal(v: Any, d: Any, e: Any) -> None:
     e[-1] = 0.0
 
 
-def _hypot(x: float, y: float) -> float:
+def hypot(x: float, y: float) -> float:
     """The C library's ``hypot``: Python's own, of any number of arguments, rounds otherwise."""
     return float(np.hypot(x, y))
 
@@ -121,7 +121,7 @@ def _shifted(d: Any, e: Any, at: int) -> float:
     """The shift for the eigenvalue at ``at``, taken off the diagonal from there on."""
     g, beside = float(d[at]), float(e[at])
     p = (float(d[at + 1]) - g) / (2.0 * beside)
-    r = -_hypot(p, 1.0) if p < 0 else _hypot(p, 1.0)
+    r = -hypot(p, 1.0) if p < 0 else hypot(p, 1.0)
     d[at] = beside / (p + r)
     d[at + 1] = beside * (p + r)
     h = g - float(d[at])
@@ -145,7 +145,7 @@ def _swept(v: Any, d: Any, e: Any, at: int, small: int) -> _Swept:
         c3, c2, s2 = c2, c, s
         beside, here = float(e[i]), float(d[i])
         g, h = c * beside, c * p
-        r = _hypot(p, beside)
+        r = hypot(p, beside)
         e[i + 1] = s * r
         s, c = beside / r, p / r
         p = fmuladd(c, here, -(s * g))

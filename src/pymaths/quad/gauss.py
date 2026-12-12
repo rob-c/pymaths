@@ -2,6 +2,7 @@
 
 :func:`gauss` is CERNLIB's ``DGAUSS`` (D103): the 16-point rule over an interval, accepted
 where the 8-point one agrees with it and otherwise tried again on the interval's first half.
+:func:`gauss_many` is the same over many intervals at once.
 :func:`gauss_legendre` is one application of the rule of any order, whose nodes
 :func:`legendre_nodes` finds by Newton's method on the Legendre polynomial.
 """
@@ -10,8 +11,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from typing import Any
 
-__all__ = ["folded_both", "folded_down", "folded_up", "gauss", "gauss_legendre", "legendre_nodes"]
+import numpy as np
+
+__all__ = [
+    "folded_both", "folded_down", "folded_up", "gauss", "gauss_legendre", "gauss_many",
+    "legendre_nodes",
+]  # fmt: skip
 
 #: The 8-point rule's positive nodes and weights.
 X8 = (0.96028985649753623, 0.79666647741362674, 0.52553240991632899, 0.18343464249564980)
@@ -67,19 +74,65 @@ def gauss(f: Callable[[float], float], a: float, b: float, epsabs: float,
                 return s8, error, False
 
 
+def _pairs_of_many(f: Callable[[Any], Any], centre: Any, half: Any, nodes: Sequence[float],
+                   weights: Sequence[float]) -> Any:  # fmt: skip
+    """:func:`_pairs` for each of several intervals, the function asked for all in one call."""
+    away = np.multiply.outer(np.asarray(nodes), half)
+    values = np.asarray(f(np.concatenate([centre + away, centre - away]).ravel()))
+    up, down = values.reshape(2, len(nodes), len(half))
+    total = np.zeros(len(half))
+    for at, weight in enumerate(weights):
+        total += weight * (up[at] + down[at])
+    return total
+
+
+def gauss_many(f: Callable[[Any], Any], a: Any, b: Any, epsabs: float,
+               epsrel: float) -> tuple[Any, Any]:  # fmt: skip
+    """:func:`gauss` from each ``a`` to its ``b``, with ``f`` asked for an array of points at a
+    time: the integrals, and which of them were met.
+
+    Every interval is halved by itself and each sum is added in the order :func:`gauss` adds
+    it, so the numbers are the ones it gives; only the function's calls are shared.
+    """
+    low, ends = np.array(a, dtype=np.float64), np.array(b, dtype=np.float64)
+    high, totals = ends.copy(), np.zeros(len(low))
+    met = np.ones(len(low), dtype=bool)
+    at = np.flatnonzero(low != ends)
+    shortest = np.zeros(len(low))
+    shortest[at] = SHORTEST / abs(ends[at] - low[at])
+    while len(at):
+        centre, half = 0.5 * (high[at] + low[at]), 0.5 * (high[at] - low[at])
+        s8 = _pairs_of_many(f, centre, half, X8, W8)
+        s16 = half * _pairs_of_many(f, centre, half, X16, W16)
+        error = abs(s16 - half * s8)
+        good = (error <= epsabs) | (error <= epsrel * abs(s16))
+        lost = ~good & (1.0 + shortest[at] * abs(half) == 1)
+        totals[at[good]] += s16[good]
+        totals[at[lost]], met[at[lost]] = s8[lost], False
+        done = lost | (good & (high[at] == ends[at]))
+        low[at[good]], high[at[good]] = high[at[good]], ends[at[good]]
+        high[at[~good]] = centre[~good]
+        at = at[~done]
+    return totals, met
+
+
+def _legendre(count: int, z: float) -> tuple[float, float]:
+    """The Legendre polynomial of order ``count`` at ``z``, by its recurrence, and its slope."""
+    p1, p2 = 1.0, 0.0
+    for j in range(count):
+        p1, p2 = ((2.0 * j + 1.0) * z * p1 - j * p2) / (j + 1.0), p1
+    return p1, count * (z * p1 - p2) / (z * z - 1.0)
+
+
 def legendre_nodes(count: int, precision: float) -> tuple[list[float], list[float]]:
     """The nodes and weights of the ``count``-point rule, each node to within ``precision``."""
     nodes, weights = [0.0] * count, [0.0] * count
     for i in range((count + 1) // 2):
-        z = math.cos(math.pi * (i + 0.75) / (count + 0.5))
-        while True:
-            p1, p2 = 1.0, 0.0
-            for j in range(count):
-                p1, p2 = ((2.0 * j + 1.0) * z * p1 - j * p2) / (j + 1.0), p1
-            slope = count * (z * p1 - p2) / (z * z - 1.0)
-            z -= p1 / slope
-            if abs(p1 / slope) <= precision:
-                break
+        z, step = math.cos(math.pi * (i + 0.75) / (count + 0.5)), math.inf
+        while abs(step) > precision:
+            value, slope = _legendre(count, z)
+            step = value / slope
+            z -= step
         nodes[i], nodes[count - i - 1] = -z, z
         weights[i] = weights[count - i - 1] = 2.0 / ((1.0 - z * z) * slope * slope)
     return nodes, weights

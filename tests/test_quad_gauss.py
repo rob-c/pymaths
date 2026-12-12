@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 
 from pymaths.quad import (
@@ -12,6 +13,7 @@ from pymaths.quad import (
     folded_up,
     gauss,
     gauss_legendre,
+    gauss_many,
     legendre_nodes,
 )
 
@@ -63,3 +65,24 @@ def test_gauss_legendre_is_one_rule_over_the_range() -> None:
         0.97790192977043211, rel=1e-7
     )
     assert gauss_legendre(lambda x: x * x, 0.0, 3.0, three) == pytest.approx(9.0, rel=1e-13)
+
+
+def test_many_intervals_at_once_give_each_one_s_own_integral_to_the_last_bit() -> None:
+    def step(x):
+        return 0.8 / (1 + np.exp((25.0 - x) / 0.05)) + x * x / 7
+
+    low, high = np.linspace(10.0, 98.0, 45), np.linspace(12.0, 100.0, 45)
+    high[3] = low[3]
+    totals, met = gauss_many(step, low, high, *TIGHT)
+    alone = [gauss(step, a, b, *TIGHT) for a, b in zip(low.tolist(), high.tolist(), strict=True)]
+    assert totals.tolist() == [value for value, _error, _met in alone]
+    assert met.all()
+    assert totals[3] == 0.0
+
+
+def test_an_interval_that_cannot_be_met_is_said_so_and_the_others_still_are() -> None:
+    with np.errstate(all="ignore"):
+        totals, met = gauss_many(lambda x: 1 / x, [0.0, 1.0], [1.0, 2.0], *TIGHT)
+    assert met.tolist() == [False, True]
+    assert totals[0] == gauss(lambda x: 1 / x, 0.0, 1.0, *TIGHT)[0]
+    assert totals[1] == gauss(lambda x: 1 / x, 1.0, 2.0, *TIGHT)[0]

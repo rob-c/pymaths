@@ -28,6 +28,7 @@ import math
 import platform
 from collections.abc import Callable
 from fractions import Fraction
+from functools import cache
 from typing import Any, overload
 
 import numpy as np
@@ -147,7 +148,59 @@ def _odd_sum(a: Any, b: Any) -> Any:
     return np.where((lost != 0) & even, np.nextafter(s, toward), s)
 
 
+#: How many elements go through NumPy's complex multiply at a time: what the cache holds.
+_AT_ONCE = 4096
+#: The space left between its operands, which NumPy's vector loop must find apart in memory.
+_APART = 4
+
+
+def _complex_fma(a: Any, b: Any, c: Any) -> Any:
+    """``a * b + c`` as the real part of ``(a - ci)(b + i)``, by NumPy's complex multiply.
+
+    Where the processor has fused instructions NumPy's vector loop is written with them, and
+    the real part ``a * b - (-c) * 1`` is then ``fma(a, b, c)``, the second product being exact.
+    That is many times faster than working the rounding out, but it is how NumPy is built and
+    not what it promises: its loop for operands that touch, or for one element, rounds twice.
+    So the operands here are always two or more and apart, and :func:`_array_fma` uses this only
+    where :func:`_complex_fuses` has seen it round once.
+    """
+    flat = [np.asarray(x, dtype=np.float64).ravel() for x in (a, b, c)]
+    total = len(flat[0])
+    most = min(max(total, 2), _AT_ONCE)
+    room = np.zeros(2 * most + _APART, dtype=np.complex128)
+    found = np.empty(total, dtype=np.float64)
+    with np.errstate(all="ignore"):
+        for at in range(0, total, _AT_ONCE):
+            count = min(_AT_ONCE, total - at)
+            left, right = room[: max(count, 2)], room[most + _APART :][: max(count, 2)]
+            left.real[:count] = flat[0][at : at + count]
+            np.negative(flat[2][at : at + count], out=left.imag[:count])
+            right.real[:count] = flat[1][at : at + count]
+            right.imag[:] = 1.0
+            np.multiply(left, right, out=left)
+            found[at : at + count] = left.real[:count]
+    return found.reshape(np.shape(a))
+
+
+@cache
+def _complex_fuses() -> bool:
+    """Whether :func:`_complex_fma` rounds once here, asked of sums that tell: products all but
+    cancelled, in arrays of every length a vector loop may treat differently."""
+    steps = np.arange(1.0, 41.0)
+    a, b = 1.0 + steps / 2.0**30, 1.0 - steps / 2.0**29
+    c = -(a * b)
+    return all(
+        np.array_equal(_complex_fma(a[:n], b[:n], c[:n]), _worked_fma(a[:n], b[:n], c[:n]))
+        for n in range(1, len(steps) + 1)
+    )
+
+
 def _array_fma(a: Any, b: Any, c: Any) -> Any:
+    """``a * b + c`` rounded once, of whole arrays: by the processor, or else worked out."""
+    return _complex_fma(a, b, c) if _complex_fuses() else _worked_fma(a, b, c)
+
+
+def _worked_fma(a: Any, b: Any, c: Any) -> Any:
     """Boldo and Melquiond's emulated fused multiply-add on whole arrays: the exact product,
     its exact sum with ``c``, the two small parts added with rounding to odd, and one rounding
     to nearest at the end - which is the correctly rounded ``a * b + c`` wherever nothing

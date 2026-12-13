@@ -14,10 +14,13 @@ what ``ROOT::Math::landau_pdf`` evaluates; the others are closed forms.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from typing import Any as Any
 
 import numpy as np
 from pyrandom import libm as libm
+
+from .contraction import fmuladd
 
 __all__ = [
     "gaus",
@@ -64,49 +67,90 @@ LANDAU_A1 = (0.04166666667, -0.01996527778, 0.02709538966)
 LANDAU_A2 = (-1.845568670, -4.284640743)
 #: Where each of ``DENLAN``'s regions ends, left to right.
 LANDAU_EDGES = (-5.5, -1.0, 1.0, 5.0, 12.0, 50.0, 300.0)
+#: A place so far left that the density has long been nought: no double is small enough for it.
+LANDAU_NOUGHT = -30.0
 
 
-def _horner(coefficients: tuple[float, ...], v: Array) -> Array:
-    """``c0 + (c1 + (c2 + ...)*v)*v``, nested the way ``DENLAN`` nests it."""
-    total = coefficients[-1]
-    for c in reversed(coefficients[:-1]):
-        total = c + total * v
+def _horner(coefficients: Any, v: Any) -> Any:
+    """``c0 + (c1 + (c2 + ...)*v)*v``, nested the way ``DENLAN`` nests it and rounded as a
+    C++ compiler rounds it. Each coefficient is a number, or an array with one for each point."""
+    total = coefficients[4]
+    for at in (3, 2, 1, 0):
+        total = fmuladd(total, v, coefficients[at])
     return total
 
 
-def _ratio(region: int, v: Array) -> Array:
-    return _horner(LANDAU_P[region], v) / _horner(LANDAU_Q[region], v)
+def _landau_far_left(v: Any) -> tuple[Any, Any]:
+    """Left of ``-5.5``, where the polynomial is of ``exp(v + 1)``."""
+    v = np.maximum(v, LANDAU_NOUGHT)
+    u = libm.exp(v + 1.0)
+    return 0.3989422803 * libm.exp(fmuladd(-0.5, v + 1.0, -1.0 / u)), u
 
 
-def _landau_left(v: Array) -> list[Array]:
-    """The density by the formulas of the two regions left of ``-1``."""
-    u_left = libm.exp(v + 1.0)
-    far_left = (
-        0.3989422803
-        * (libm.exp(-1 / u_left) / np.sqrt(u_left))
-        * (1 + (LANDAU_A1[0] + (LANDAU_A1[1] + LANDAU_A1[2] * u_left) * u_left) * u_left)
-    )
-    far_left = np.where(u_left < 1e-10, 0.0, far_left)
-    u_near = libm.exp(-v - 1)
-    return [far_left, libm.exp(-u_near) * np.sqrt(u_near) * _ratio(0, v)]
+def _landau_left(v: Any) -> tuple[Any, Any]:
+    """From ``-5.5`` to ``-1``."""
+    return libm.exp(fmuladd(-0.5, v + 1.0, -libm.exp(-v - 1.0))), v
 
 
-def _landau_right(v: Array) -> list[Array]:
-    """The density by the formulas of the regions from ``-1`` rightwards."""
-    inverse = 1 / v
-    tails = [inverse * inverse * _ratio(region, inverse) for region in (3, 4, 5)]
-    u_far = 1 / (v - v * libm.log(v) / (v + 1))
-    far_right = u_far * u_far * (1 + (LANDAU_A2[0] + LANDAU_A2[1] * u_far) * u_far)
-    return [_ratio(1, v), _ratio(2, v), *tails, far_right]
+def _landau_middle(v: Any) -> tuple[Any, Any]:
+    """From ``-1`` to 5, where the polynomials are all there is."""
+    return v * 0.0 + 1.0, v
+
+
+def _landau_right(v: Any) -> tuple[Any, Any]:
+    """From 5 to 300, where they are of ``1/v``."""
+    u = 1.0 / v
+    return u * u, u
+
+
+def _landau_far_right(v: Any) -> tuple[Any, Any]:
+    """From 300 on, out to where the numbers end and there is no telling."""
+    with np.errstate(all="ignore"):
+        u = 1.0 / (v - v * libm.log(v) / (v + 1.0))
+    return u * u, u
+
+
+#: For each region between two of :data:`LANDAU_EDGES`, what multiplies the ratio of its two
+#: polynomials and what they are polynomials of.
+_LANDAU_FRONTS = (
+    _landau_far_left, _landau_left, _landau_middle, _landau_middle,
+    _landau_right, _landau_right, _landau_right, _landau_far_right,
+)  # fmt: skip
+#: Those polynomials, region by region: the far tails' series are over one.
+_LANDAU_ONE = (1.0, 0.0, 0.0, 0.0, 0.0)
+_LANDAU_OVER = ((1.0, *LANDAU_A1, 0.0), *LANDAU_P, (1.0, *LANDAU_A2, 0.0, 0.0))
+_LANDAU_UNDER = (_LANDAU_ONE, *LANDAU_Q, _LANDAU_ONE)
+#: The same with a row for each power, to take each point's own from.
+_OVER, _UNDER = np.array(_LANDAU_OVER).T, np.array(_LANDAU_UNDER).T
+
+
+def _landau_at(v: float) -> float:
+    """The standard density at one point, in plain numbers: a tenth of an array of one."""
+    region = bisect_right(LANDAU_EDGES, v)
+    front, of = _LANDAU_FRONTS[region](v)
+    of = float(of)
+    over: float = _horner(_LANDAU_OVER[region], of)
+    under: float = _horner(_LANDAU_UNDER[region], of)
+    return float(front) * over / under
+
+
+def _landau_over(v: Array) -> Array:
+    """The standard density at every point of an array, each by its own region's formula."""
+    regions = np.searchsorted(LANDAU_EDGES, v, side="right")
+    front, of = np.empty(v.shape), np.empty(v.shape)
+    for region in np.unique(regions):
+        here = regions == region
+        front[here], of[here] = _LANDAU_FRONTS[region](v[here])
+    return front * _horner(_OVER[:, regions], of) / _horner(_UNDER[:, regions], of)
 
 
 def landau_pdf(x: Array, xi: Array = 1.0, x0: Array = 0.0) -> Array:
     """``ROOT::Math::landau_pdf``: the Landau density, located at ``x0``, of scale ``xi``."""
-    v = (np.asarray(x, np.float64) - x0) / np.where(np.asarray(xi) > 0, xi, 1.0)
-    with np.errstate(all="ignore"):
-        regions = _landau_left(v) + _landau_right(v)
-    chosen = np.select([v < edge for edge in LANDAU_EDGES], regions[:-1], regions[-1])
-    return np.where(np.asarray(xi) <= 0, 0.0, chosen / np.where(np.asarray(xi) > 0, xi, 1.0))
+    xi = np.asarray(xi, np.float64)
+    safe = np.where(xi > 0, xi, 1.0)
+    v = np.asarray((np.asarray(x, np.float64) - x0) / safe)
+    density = _landau_over(v) if v.ndim else _landau_at(float(v))
+    return np.where(xi <= 0, 0.0, density / safe)
 
 
 def landau(x: Array, mpv: Array = 0.0, sigma: Array = 1.0, norm: Array = 0.0) -> Array:

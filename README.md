@@ -16,6 +16,9 @@ Four layers, one project:
 - **`pymaths.multiroots`** — where several functions of as many variables are all
   nothing, by the methods of GSL's `multiroots`: Powell's hybrid, Broyden's,
   and Newton's plain and damped.
+- **`pymaths.rotations`** — rotations as matrices, quaternions, an axis and an
+  angle or three angles, each turned into the others, with boosts, rigid motions
+  and planes: GenVector's formulas, to the last bit on ROOT's arm64 Mac.
 - **`pymaths.beta`** — the regularized incomplete Beta function by Lentz's
   continued fraction and its inverse by bracketed Newton: the numbers every
   binomial confidence interval is quoted from.

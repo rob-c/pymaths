@@ -16,6 +16,9 @@ Four layers, one project:
 - **`pymaths.multiroots`** — where several functions of as many variables are all
   nothing, by the methods of GSL's `multiroots`: Powell's hybrid, Broyden's,
   and Newton's plain and damped.
+- **`pymaths.quadprog`** — the least of a convex quadratic under equations, bounds
+  and bounded rows, by Mehrotra's and Gondzio's interior-point methods, step for
+  step as OOQP and ROOT's `TGondzioSolver` take them.
 - **`pymaths.rotations`** — rotations as matrices, quaternions, an axis and an
   angle or three angles, each turned into the others, with boosts, rigid motions
   and planes: GenVector's formulas, to the last bit on ROOT's arm64 Mac.

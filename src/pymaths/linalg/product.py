@@ -22,7 +22,7 @@ def multiply(left: Any, right: Any, adjacent: bool = False) -> Any:
     element next to another: so a vector does, and a matrix that is another's transpose.
     """
     left, right = np.asarray(left, dtype=np.float64), np.asarray(right, dtype=np.float64)
-    columns = right.reshape(len(right), -1)
+    columns = right[:, None] if right.ndim == 1 else right
     total = np.zeros((len(left), columns.shape[1]))
     total = summed(total, left.T[:, :, None], columns[:, None], adjacent or right.ndim == 1)
     return total.reshape(len(left), *right.shape[1:])

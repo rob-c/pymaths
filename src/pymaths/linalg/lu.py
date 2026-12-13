@@ -3,6 +3,7 @@
 The pivot is the row whose element is largest beside the largest of its own row, so a row
 written in other units is not preferred for it. What each element has taken from it, and in
 which order, is Crout's; it is taken a whole block at a time, which changes no element's sums.
+:func:`decompose_lu_by_size` is Gauss's elimination, whose pivot is the largest element there is.
 """
 
 from __future__ import annotations
@@ -14,7 +15,15 @@ import numpy as np
 from ..contraction import fmuladd
 from .loops import summed
 
-__all__ = ["Factors", "Singular", "decompose_lu", "diagonal_product", "invert_lu", "solve_lu"]
+__all__ = [
+    "Factors",
+    "Singular",
+    "decompose_lu",
+    "decompose_lu_by_size",
+    "diagonal_product",
+    "invert_lu",
+    "solve_lu",
+]
 
 #: A sixteenth: the mantissa of a determinant is kept between it and one.
 _SIXTEENTH = 0.0625
@@ -63,6 +72,31 @@ def decompose_lu(matrix: Any, tolerance: float) -> Factors:
         lu[j + 1 :, j + 1 :] = fmuladd(-lu[j + 1 :, j, None], lu[j, None, j + 1 :],
                                        lu[j + 1 :, j + 1 :])  # fmt: skip
     return Factors(lu, index, sign, zeros)
+
+
+def decompose_lu_by_size(matrix: Any, tolerance: float) -> Factors:
+    """``matrix`` decomposed with the first of the largest in each column for its pivot, whatever
+    else its row holds, and each multiplier divided out rather than multiplied by a reciprocal.
+
+    The last pivot may be nought: nothing is divided by it until something is solved.
+    """
+    lu = np.array(matrix, dtype=np.float64)
+    last = len(lu) - 1
+    index, sign, zeros = [], 1.0, 0
+    for j in range(last):
+        chosen = j + int(np.argmax(np.abs(lu[j:, j])))
+        if chosen != j:
+            lu[[chosen, j]] = lu[[j, chosen]]
+            sign = -sign
+        index.append(chosen)
+        pivot = float(lu[j, j])
+        if pivot == 0.0:
+            raise Singular("matrix is singular")
+        zeros += abs(pivot) < tolerance
+        lu[j + 1 :, j] /= pivot
+        lu[j + 1 :, j + 1 :] = fmuladd(-lu[j + 1 :, j, None], lu[j, None, j + 1 :],
+                                       lu[j + 1 :, j + 1 :])  # fmt: skip
+    return Factors(lu, [*index, last], sign, zeros)
 
 
 def solve_lu(factors: Factors, right: Any) -> Any:

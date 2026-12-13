@@ -12,7 +12,15 @@ from __future__ import annotations
 
 from .cholesky import decompose_cholesky, invert_cholesky, solve_cholesky
 from .cramer import LARGEST, invert_cramer
-from .lu import Factors, Singular, decompose_lu, diagonal_product, invert_lu, solve_lu
+from .lu import (
+    Factors,
+    Singular,
+    decompose_lu,
+    decompose_lu_by_size,
+    diagonal_product,
+    invert_lu,
+    solve_lu,
+)
 from .principal import PrincipalComponents
 from .product import multiply
 from .svd import Unsettled, decompose_svd
@@ -26,6 +34,7 @@ __all__ = [
     "Unsettled",
     "decompose_cholesky",
     "decompose_lu",
+    "decompose_lu_by_size",
     "decompose_svd",
     "diagonal_product",
     "eigen_symmetric",

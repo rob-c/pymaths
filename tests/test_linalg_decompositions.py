@@ -13,6 +13,7 @@ from pymaths.linalg import (
     Unsettled,
     decompose_cholesky,
     decompose_lu,
+    decompose_lu_by_size,
     decompose_svd,
     diagonal_product,
     invert_cholesky,
@@ -294,3 +295,25 @@ def test_choleskys_decomposition_is_roots() -> None:
 def test_a_matrix_not_positive_definite_has_no_cholesky_decomposition(last: float) -> None:
     with pytest.raises(Singular, match="not positive definite"):
         decompose_cholesky([[1.0, 2.0], [2.0, last]])
+
+
+def test_gauss_takes_the_largest_of_a_column_for_its_pivot() -> None:
+    """Crout's takes the first row's, which is half of the largest there."""
+    values = [[1.0, 2.0, 0.5], [4.0, 400.0, 1.0], [2.0, 1.0, 8.0]]
+    factors = decompose_lu_by_size(values, TOLERANCE)
+    assert factors.swaps[0] == 1
+    assert decompose_lu(values, TOLERANCE).swaps[0] == 0
+    right = np.array([1.0, 2.0, 3.0])
+    assert values @ solve_lu(factors, right) == pytest.approx(right)
+    assert factors.sign * np.prod(factors.lu.diagonal()) == pytest.approx(np.linalg.det(values))
+
+
+def test_gauss_stops_at_a_column_of_noughts_but_not_at_the_last() -> None:
+    with pytest.raises(Singular):
+        decompose_lu_by_size(np.zeros((2, 2)), TOLERANCE)
+    assert decompose_lu_by_size([[1.0, 1.0], [1.0, 1.0]], TOLERANCE).lu[1, 1] == 0.0
+
+
+def test_a_product_may_have_nothing_to_add() -> None:
+    assert multiply(np.zeros((3, 0)), np.zeros(0)).tolist() == [0.0, 0.0, 0.0]
+    assert multiply(np.zeros((0, 3)), np.zeros(3)).shape == (0,)

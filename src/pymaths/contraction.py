@@ -16,7 +16,8 @@ works out before any instruction is chosen. ``a * b - c`` is ``fma(a, b, -c)`` a
 ``c - a * b`` is ``fma(-a, b, c)``; ``x += a * b`` is ``fma(a, b, x)``.
 
 :func:`fma` is the fused operation itself, correctly rounded: Python's own from 3.13, the C
-library's before that, and for arrays an exact algorithm on NumPy's arithmetic.
+library's before that, and for arrays Accelerate's on a Mac with the instruction, or an exact
+algorithm on NumPy's arithmetic.
 :func:`fmuladd` is LLVM's intrinsic of that name - fused where :data:`CONTRACTS` says the
 compiler fuses, the plain product and sum where it does not - and :func:`fmuladdf` is its
 ``float`` form.
@@ -117,6 +118,9 @@ _WINDOW = 64
 #: array: the first candidate usually parts, and calling into the array algorithm for it costs
 #: more than a handful of scalar steps.
 _WALK = 8
+#: The largest array :func:`fma` works out a number at a time, which is quicker than an array
+#: algorithm until there are about this many.
+_FEW = 4
 #: The smallest magnitude a product or a result may have for every step to stay exact: below
 #: it the product's rounding error, or the result, would be subnormal.
 _TINY = 2.0**-960
@@ -236,16 +240,70 @@ def _worked_fma(a: Any, b: Any, c: Any) -> Any:
     return z
 
 
+def _emulated(*given: Any) -> Any:
+    return _array_fma(*(np.array(x) for x in np.broadcast_arrays(*given)))
+
+
+#: Accelerate, which every Mac has: its ``vDSP_vmaD`` is the fused instruction over an array.
+_ACCELERATE = "/System/Library/Frameworks/Accelerate.framework/Accelerate"
+
+
+def _vector_fma(library: str = _ACCELERATE) -> Callable[[Any, Any, Any], Any]:
+    """The array form of the fused multiply-add: the processor's own where a library has it,
+    an order of magnitude quicker than the emulated one, which is what there is elsewhere."""
+    import ctypes
+
+    if not CONTRACTS:
+        return _emulated
+    try:
+        found = ctypes.CDLL(library).vDSP_vmaD
+    except (OSError, AttributeError):
+        return _emulated
+    array, stride = ctypes.c_void_p, ctypes.c_long
+    found.argtypes = [*(array, stride) * 4, ctypes.c_ulong]
+    found.restype = None
+    return _called(found)
+
+
+def _called(vector: Callable[..., Any]) -> Callable[[Any, Any, Any], Any]:
+    """``vDSP_vmaD`` of three arrays or numbers: a number is one read again and again, which
+    is a stride of nought, so nothing is copied for it."""
+
+    def fused(*given: Any) -> Any:
+        shape = max((x.shape for x in given), key=len)
+        if any(x.ndim and x.shape != shape for x in given):
+            given = tuple(np.broadcast_arrays(*given))
+            shape = given[0].shape
+        # NumPy's ascontiguousarray gives a number a dimension, which its own stride is not
+        held = [np.ascontiguousarray(x) for x in given]
+        found = np.empty(shape)
+        steps = [int(x.ndim > 0) for x in given]
+        ends = [x.__array_interface__["data"][0] for x in (*held, found)]
+        vector(ends[0], steps[0], ends[1], steps[1], ends[2], steps[2], ends[3], 1, found.size)
+        return found
+
+    return fused
+
+
+_vector = _vector_fma()
+
+
 @overload
 def fma(a: float, b: float, c: float) -> float: ...
 @overload
 def fma(a: Any, b: Any, c: Any) -> Any: ...
 def fma(a: Any, b: Any, c: Any) -> Any:
     """``std::fma``: ``a * b + c`` rounded once - of numbers, or of arrays element by element."""
-    if np.ndim(a) or np.ndim(b) or np.ndim(c):
-        arrays = np.broadcast_arrays(*(np.asarray(x, dtype=np.float64) for x in (a, b, c)))
-        return _array_fma(*(np.array(x) for x in arrays))
-    return _scalar(float(a), float(b), float(c))
+    if type(a) is type(b) is type(c) is float:
+        return _scalar(a, b, c)
+    arrays = [np.asarray(x, dtype=np.float64) for x in (a, b, c)]
+    if not any(x.ndim for x in arrays):
+        return _scalar(float(a), float(b), float(c))
+    if max(x.size for x in arrays) > _FEW:
+        return _vector(*arrays)
+    few = np.broadcast_arrays(*arrays)
+    found = map(_scalar, *(x.ravel().tolist() for x in few))
+    return np.array(list(found), dtype=np.float64).reshape(few[0].shape)
 
 
 @overload

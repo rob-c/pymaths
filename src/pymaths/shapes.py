@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections.abc import Iterator
 from typing import Any as Any
 
 import numpy as np
@@ -247,21 +248,27 @@ def bigaussian_pdf(
     """``ROOT::Math::bigaussian_pdf``: two correlated normals, ``rho`` their correlation."""
     u = (np.asarray(x, np.float64) - x0) / sigmax
     v = (np.asarray(y, np.float64) - y0) / sigmay
-    c = 1.0 - rho * rho
-    z = u * u - 2.0 * rho * u * v + v * v
+    c = fmuladd(-np.asarray(rho, np.float64), rho, 1.0)
+    z = fmuladd(v, v, fmuladd(u, u, -(2.0 * rho * u * v)))
     return 1.0 / (2 * math.pi * sigmax * sigmay * np.sqrt(c)) * libm.exp(-z / (2.0 * c))
 
 
 def chebyshev(x: Array, *coefficients: Array) -> Array:
-    """``ROOT::Math::ChebyshevN``: ``sum c_i T_i(x)``, by Clenshaw's recurrence as ROOT sums it."""
+    """``ROOT::Math::ChebyshevN``: ``sum c_i T_i(x)``, the lowest first, with each polynomial
+    made of the two before it."""
     x = np.asarray(x, np.float64)
-    if len(coefficients) == 1:
-        return coefficients[0] + 0.0 * x
-    if len(coefficients) == 2:
-        return coefficients[0] + coefficients[1] * x
-    d1: Array = 0.0
-    d2: Array = 0.0
-    y2 = 2.0 * x
-    for c in reversed(coefficients[1:]):
-        d1, d2 = y2 * d1 - d2 + c, d1
-    return x * d1 - d2 + coefficients[0]
+    total: Array = coefficients[0] + 0.0 * x
+    for polynomial, c in zip(_polynomials(x), coefficients[1:], strict=False):
+        total = fmuladd(c, polynomial, total)
+    return total
+
+
+def _polynomials(x: Array) -> Iterator[Array]:
+    """``T_1(x)``, ``T_2(x)`` and on: those up to the third written out, as ROOT writes them."""
+    yield x
+    before: Array = fmuladd(2.0 * x, x, -1.0)
+    yield before
+    latest: Array = fmuladd(4.0 * x * x, x, -(3.0 * x))
+    while True:
+        yield latest
+        before, latest = latest, fmuladd(2.0 * x, latest, -before)

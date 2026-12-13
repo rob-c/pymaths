@@ -89,8 +89,7 @@ def _of_more(m: Any) -> tuple[Any, float]:
     over = 1.0 / det
     short = [every[:k] + every[k + 1 :] for k in every]
     inverse = [
-        [minor(short[j], short[i]) * (-over if (i + j) % 2 else over) for j in every]
-        for i in every
+        [minor(short[j], short[i]) * (-over if (i + j) % 2 else over) for j in every] for i in every
     ]
     return np.array(inverse), det
 

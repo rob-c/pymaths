@@ -154,9 +154,7 @@ def _swept(v: Any, d: Any, e: Any, at: int, small: int) -> _Swept:
     return _Swept(s, s2, c, c3)
 
 
-def _settled(
-    v: Any, d: Any, e: Any, at: int, small: int, bound: float, shift: float
-) -> float:
+def _settled(v: Any, d: Any, e: Any, at: int, small: int, bound: float, shift: float) -> float:
     """Sweeps until the element beside ``at`` is no bigger than ``bound``; every shift so far."""
     for _ in range(MOST_STEPS):
         shift += _shifted(d, e, at)

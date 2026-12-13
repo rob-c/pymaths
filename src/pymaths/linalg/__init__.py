@@ -10,6 +10,7 @@ reflections and rotations in the same order, so the same signs, and each multipl
 
 from __future__ import annotations
 
+from .cholesky import decompose_cholesky, invert_cholesky, solve_cholesky
 from .cramer import LARGEST, invert_cramer
 from .lu import Factors, Singular, decompose_lu, diagonal_product, invert_lu, solve_lu
 from .principal import PrincipalComponents
@@ -23,12 +24,15 @@ __all__ = [
     "PrincipalComponents",
     "Singular",
     "Unsettled",
+    "decompose_cholesky",
     "decompose_lu",
     "decompose_svd",
     "diagonal_product",
     "eigen_symmetric",
+    "invert_cholesky",
     "invert_cramer",
     "invert_lu",
     "multiply",
+    "solve_cholesky",
     "solve_lu",
 ]

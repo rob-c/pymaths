@@ -11,12 +11,15 @@ from pymaths.contraction import CONTRACTS
 from pymaths.linalg import (
     Singular,
     Unsettled,
+    decompose_cholesky,
     decompose_lu,
     decompose_svd,
     diagonal_product,
+    invert_cholesky,
     invert_cramer,
     invert_lu,
     multiply,
+    solve_cholesky,
     solve_lu,
     svd,
 )
@@ -24,22 +27,34 @@ from pymaths.linalg import (
 TOLERANCE = 2.0**-52
 #: ``InvertFast`` of :func:`matrix`: the determinant, and the inverse's first corner.
 CRAMER = {
-    2: (-25, [
-        [-0.28000000000000003, -0.040000000000000001],
-        [0.12, 0.16],
-    ]),
-    3: (-187, [
-        [-0.33689839572192509, -0.090909090909090898],
-        [0.14438502673796791, 0.1818181818181818],
-    ]),
-    4: (-4105, [
-        [-0.12862362971985383, -0.036297198538367846],
-        [0.00097442143727162001, 0.14421437271619977],
-    ]),
-    6: (-107987, [
-        [-0.13058979321585004, -0.030049913415503716],
-        [0.042986655801161247, 0.12547806680433754],
-    ]),
+    2: (
+        -25,
+        [
+            [-0.28000000000000003, -0.040000000000000001],
+            [0.12, 0.16],
+        ],
+    ),
+    3: (
+        -187,
+        [
+            [-0.33689839572192509, -0.090909090909090898],
+            [0.14438502673796791, 0.1818181818181818],
+        ],
+    ),
+    4: (
+        -4105,
+        [
+            [-0.12862362971985383, -0.036297198538367846],
+            [0.00097442143727162001, 0.14421437271619977],
+        ],
+    ),
+    6: (
+        -107987,
+        [
+            [-0.13058979321585004, -0.030049913415503716],
+            [0.042986655801161247, 0.12547806680433754],
+        ],
+    ),
 }
 #: ``Invert`` of the ten by ten one: the same.
 DETERMINANT = 1488755444.0000005
@@ -118,6 +133,22 @@ BY_VECTOR = [
     0.7711880711880712,
     0.89829244829244814,
 ]
+#: ``TDecompChol`` of ``A^T A + 1`` of it: ``U`` and the inverse at four places, and the
+#: solution for ``-3, -2 ... 6``.
+UPPER = [[4.0276819911981905, -0.55173725906824522], [2.4489859877542797, -0.64468935889058643]]
+SOLVED = [
+    -0.33952745652898564,
+    -1.337499935605591,
+    -1.0127032333823631,
+    -0.2714738878257123,
+    -0.12798276404654826,
+    0.67166443247879482,
+    0.41507354047120537,
+    0.1911760502742316,
+    1.3533068660755843,
+    0.70601125274863485,
+]
+INVERTED = [[0.1048535927915028, 0.015533313647307671], [0.17353684860894431, 0.025837317565322582]]
 
 
 def same(found, expected, unit: float = 1.0) -> None:
@@ -194,7 +225,7 @@ def test_a_pivot_of_nought_is_singular_and_a_small_one_is_counted() -> None:
         ([1e-200, 1e-200], (6.6105596879024855e-278, -408.0)),
         ([1e200, 1e200], (1.5127312167380149e277, 408.0)),
         ([2.0, 1e-300, 3.0], (0.0, 0.0)),
-        ],
+    ],
 )
 def test_a_determinant_is_kept_as_a_mantissa_and_a_power_of_two(diagonal, expected) -> None:
     """ROOT's ``TDecompBase::DiagProd``, which is out of steps after a hundred either way."""
@@ -249,3 +280,17 @@ def test_products_are_added_in_roots_order() -> None:
     same(multiply(m, m.T, adjacent=True)[:3, :3], BY_TRANSPOSE)
     same(multiply(m.T, m)[:3, :3], TRANSPOSE_BY)
     same(multiply(m, [1.0 / (i + 3) for i in range(10)]), BY_VECTOR)
+
+
+def test_choleskys_decomposition_is_roots() -> None:
+    square = multiply(thirds().T, thirds()) + np.eye(10)
+    upper = decompose_cholesky(square)
+    for found, expected in ((upper, UPPER), (invert_cholesky(upper), INVERTED)):
+        same([found[0, [0, 9]], found[8, [8, 9]]], expected)
+    same(solve_cholesky(upper, np.arange(-3.0, 7.0)), SOLVED)
+
+
+@pytest.mark.parametrize("last", [4.0, 3.0, float("nan")])
+def test_a_matrix_not_positive_definite_has_no_cholesky_decomposition(last: float) -> None:
+    with pytest.raises(Singular, match="not positive definite"):
+        decompose_cholesky([[1.0, 2.0], [2.0, last]])

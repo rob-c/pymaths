@@ -6,6 +6,11 @@ Broyden's rank-one change keeps up to date, measured again only after two steps 
 :class:`Newton` is the plain step over a new Jacobian each time, damped or not, and
 :class:`Broyden` his own method, which mends the Jacobian's inverse instead. An instance is
 advanced one :meth:`iterate` at a time, so that the caller decides when the root is good enough.
+
+The systems are small, and their arithmetic is done here and not by a linear algebra library,
+which picks its routines, and so its rounding, by the processor it finds. How near nothing the
+functions end is nothing but rounding, and it is printed: a product and a sum are rounded once
+where ROOT's compiler would have them so, and the same on every machine of a kind.
 """
 
 from __future__ import annotations
@@ -15,6 +20,8 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
+
+from .contraction import fmuladd
 
 __all__ = ["Broyden", "Hybrid", "Newton", "NoProgress", "Singular", "solver"]
 
@@ -48,10 +55,44 @@ def _jacobian(system: System, x: Array, f: Array) -> Array:
     return found
 
 
+def _eliminated(matrix: Array, right: Array) -> Array:
+    """What ``matrix`` takes to each column of ``right``, by elimination from the largest pivot
+    of each column down."""
+    rows = [[*row, *sides] for row, sides in zip(matrix.tolist(), right.tolist(), strict=True)]
+    size = len(rows)
+    for at in range(size):
+        best = max(range(at, size), key=lambda row: abs(rows[row][at]))
+        rows[at], rows[best] = rows[best], rows[at]
+        if rows[at][at] == 0.0:
+            raise np.linalg.LinAlgError("Singular matrix")
+        for row in rows[at + 1 :]:
+            _less(row, row[at] / rows[at][at], rows[at], at + 1)
+    for at in reversed(range(size)):
+        for below in range(at + 1, size):
+            _less(rows[at], rows[at][below], rows[below], size)
+        rows[at][size:] = [value / rows[at][at] for value in rows[at][size:]]
+    return np.array([row[size:] for row in rows])
+
+
+def _less(row: list[float], times: float, other: list[float], start: int) -> None:
+    """Take ``times`` the ``other`` row from ``row``, from the column ``start`` on."""
+    for at in range(start, len(row)):
+        row[at] = fmuladd(-times, other[at], row[at])
+
+
+def _inverse(matrix: Array) -> Array:
+    return _eliminated(matrix, np.eye(len(matrix)))
+
+
+def _times(matrix: Array, vector: Array) -> Array:
+    """The product of a matrix and a vector."""
+    return np.asarray(np.sum(matrix * vector, axis=1))
+
+
 def _solved(matrix: Array, right: Array) -> Array:
     """The step ``matrix`` says, or no number at all where it says none."""
     try:
-        return np.asarray(np.linalg.solve(matrix, right))
+        return _eliminated(matrix, right[:, None])[:, 0]
     except np.linalg.LinAlgError:
         return np.full(len(right), math.nan)
 
@@ -114,25 +155,25 @@ class Broyden(_Stepper):
 
     def __init__(self, system: System, start: Sequence[float]) -> None:
         super().__init__(system, start, None)
-        self.inverse = np.linalg.inv(self.slopes())
+        self.inverse = _inverse(self.slopes())
 
     def iterate(self) -> None:
         """One step from here, its length cut where it leads away, and the Jacobian measured
         again where that was not enough."""
         before, share = _norm(self.f), 1.0
-        step = -(self.inverse @ self.f)
+        step = -_times(self.inverse, self.f)
         trial = self._at(step)
         while _norm(trial) > before and share > 0.1:
             share *= _shortened(before, _norm(trial))
             trial = self._at(share * step)
         if _norm(trial) > before:
-            self.inverse, share = np.linalg.inv(self.slopes()), 1.0
-            step = -(self.inverse @ self.f)
+            self.inverse, share = _inverse(self.slopes()), 1.0
+            step = -_times(self.inverse, self.f)
             trial = self._at(step)
         self.dx = share * step
-        found = self.inverse @ (trial - self.f)
+        found = _times(self.inverse, trial - self.f)
         self.inverse = self.inverse + np.outer(
-            self.dx - found, (step @ self.inverse) / (step @ found))
+            self.dx - found, _times(self.inverse.T, step) / float(np.sum(step * found)))
         self.x, self.f = self.x + self.dx, trial
 
     def _at(self, step: Array) -> Array:
@@ -162,7 +203,7 @@ class Hybrid(_Stepper):
         """One step from here - which may be found wanting, and leave the point where it was."""
         step = self._step()
         trial = np.asarray(self.system(self.x + step), dtype=np.float64)
-        predicted = self.matrix @ step
+        predicted = _times(self.matrix, step)
         length, change = _norm(self.scale * step), trial - self.f
         gained = _gain(_norm(self.f), _norm(trial), -1.0)
         promised = _gain(_norm(self.f), _norm(self.f + predicted), 0.0)
@@ -215,12 +256,12 @@ class Hybrid(_Stepper):
         wanted = _norm(self.scale * newton)
         if wanted <= self.region:
             return newton
-        down = -(self.matrix.T @ self.f) / self.scale
+        down = -_times(self.matrix.T, self.f) / self.scale
         steepness = _norm(down)
         if steepness == 0:
             return self.region / wanted * newton
         down = down / steepness / self.scale
-        bend = _norm(self.matrix @ down)
+        bend = _norm(_times(self.matrix, down))
         lowest = steepness / bend / bend
         if lowest > self.region:
             return self.region * down

@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from pymaths import contraction, multiroots
 from pymaths.multiroots import Hybrid, Newton, NoProgress, Singular, solver
 
 
@@ -45,7 +46,9 @@ def test_each_method_takes_the_steps_gsls_does(name, steps):
     assert second.x == pytest.approx([1.004168738, -1.729637287], abs=1e-9)
 
 
-def test_the_hybrid_ends_on_the_very_digits_of_gsls():
+def test_the_hybrid_ends_on_the_very_digits_of_gsls(monkeypatch):
+    """Rounding as ROOT does on the arm64 Mac that printed them, whichever machine this is."""
+    monkeypatch.setattr(contraction, "CONTRACTS", True)
     method = solver("hybrids", valley, [-1.0, -1.0])
     assert solved(method, 1e-6) == 19
     assert method.f[1] == pytest.approx(2.61797250545e-10, abs=1e-14)
@@ -115,3 +118,11 @@ def test_a_step_in_a_flat_direction_is_newtons_cut_to_the_region():
     assert np.isnan(method._step()).all()  # no descent either: there is nowhere to go
     method = Hybrid(lambda x: np.array([x[0] - 1.0]), [0.0])
     assert method.region == 100.0
+
+
+def test_a_system_is_solved_from_the_largest_pivot_of_each_column():
+    matrix = np.array([[0.0, 2.0, 1.0], [1.0, 1.0, 0.0], [4.0, 0.0, 2.0]])
+    assert multiroots._inverse(matrix) @ matrix == pytest.approx(np.eye(3), abs=1e-15)
+    with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+        multiroots._inverse(np.array([[1.0, 2.0], [2.0, 4.0]]))
+    assert np.isnan(multiroots._solved(np.zeros((2, 2)), np.ones(2))).all()

@@ -30,7 +30,11 @@ def test_numpys_floats_are_fused_as_pythons_are(held):
     """
     a, b, c = (held(x) for x in (0.09999167174100876, -0.32422614097595215, 0.00083274953067302704))
     assert contraction.fmaf(a, b, c) == -0.031587164849042892
-    assert contraction.fmuladdf(a, b, c) == -0.031587164849042892
+    # fmuladdf follows the machine: fused where clang contracts, twice rounded where it does not
+    if contraction.CONTRACTS:
+        assert contraction.fmuladdf(a, b, c) == -0.031587164849042892
+    else:
+        assert contraction.fmuladdf(a, b, c) == -0.031587161123752594
 
 
 @pytest.mark.parametrize("count", [1, 4, 5, 1000])

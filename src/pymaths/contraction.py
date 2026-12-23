@@ -320,8 +320,11 @@ def fmaf(a: Any, b: Any, c: Any) -> Any:
     """
     if np.ndim(a) or np.ndim(b) or np.ndim(c):
         return _array_fmaf(*np.broadcast_arrays(*(np.asarray(x, np.float64) for x in (a, b, c))))
-    product = a * b
-    total = product + c
+    # in the doubles the product of two floats is exact: taken in NumPy's floats, a
+    # NumPy 2 that keeps a float's product a float rounds it before the sum and the
+    # one rounding this is left is lost
+    product = float(a) * float(b)
+    total = product + float(c)
     nearest = np.float32(total)
     if float(nearest) == total:
         return total

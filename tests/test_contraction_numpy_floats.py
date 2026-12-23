@@ -19,6 +19,20 @@ def test_numpys_doubles_are_fused_as_pythons_are(fused, monkeypatch):
     assert contraction.fmuladd(np.float64(1.0), b, c) == 9.0
 
 
+@pytest.mark.parametrize("held", [np.float32, float])
+def test_numpys_floats_are_fused_as_pythons_are(held):
+    """A float's product is exact in a double, however the float is held.
+
+    NumPy 2 keeps a NumPy float's product a float, rounding it before the sum;
+    the fusion must not rest on the promotion NumPy 1 gave a mixed pair. The
+    numbers are one helix step of tree105, where the fused and the twice
+    rounded products differ by a float's ulp.
+    """
+    a, b, c = (held(x) for x in (0.09999167174100876, -0.32422614097595215, 0.00083274953067302704))
+    assert contraction.fmaf(a, b, c) == -0.031587164849042892
+    assert contraction.fmuladdf(a, b, c) == -0.031587164849042892
+
+
 @pytest.mark.parametrize("count", [1, 4, 5, 1000])
 def test_a_few_numbers_are_fused_one_by_one_and_many_at_once_to_the_same_bits(count):
     a, b, c = np.random.default_rng(3).uniform(-1, 1, (3, count))

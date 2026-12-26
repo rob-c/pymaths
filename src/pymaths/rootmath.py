@@ -107,7 +107,7 @@ __all__ = [
 
 
 def gaussian_pdf(x: float, sigma: float = 1.0, x0: float = 0.0) -> float:
-    return float(special.gaussian_pdf(x, sigma, x0))
+    return special.gaussian_pdf(x, sigma, x0)
 
 
 def bigaussian_pdf(
@@ -120,7 +120,7 @@ def bigaussian_pdf(
     y0: float = 0.0,
 ) -> float:
     """``ROOT::Math::bigaussian_pdf``: two correlated normals, ``rho`` their correlation."""
-    return float(special.bigaussian_pdf(x, y, sigmax, sigmay, rho, x0, y0))
+    return special.bigaussian_pdf(x, y, sigmax, sigmay, rho, x0, y0)
 
 
 def gaussian_cdf(x: float, sigma: float = 1.0, x0: float = 0.0) -> float:

@@ -29,6 +29,7 @@ __all__ = [
     "beta_pdf",
     "beta_quantile",
     "beta_quantile_c",
+    "bigaussian_pdf",
     "binomial_cdf",
     "binomial_cdf_c",
     "binomial_pdf",
@@ -107,6 +108,19 @@ __all__ = [
 
 def gaussian_pdf(x: float, sigma: float = 1.0, x0: float = 0.0) -> float:
     return float(special.gaussian_pdf(x, sigma, x0))
+
+
+def bigaussian_pdf(
+    x: float,
+    y: float,
+    sigmax: float = 1.0,
+    sigmay: float = 1.0,
+    rho: float = 0.0,
+    x0: float = 0.0,
+    y0: float = 0.0,
+) -> float:
+    """``ROOT::Math::bigaussian_pdf``: two correlated normals, ``rho`` their correlation."""
+    return float(special.bigaussian_pdf(x, y, sigmax, sigmay, rho, x0, y0))
 
 
 def gaussian_cdf(x: float, sigma: float = 1.0, x0: float = 0.0) -> float:

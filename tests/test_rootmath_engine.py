@@ -19,6 +19,7 @@ from pymaths import rootmath as rm
 #: The oracle's answers, one per function: name, arguments, value.
 ORACLE = [
     ("gaussian_pdf", (1.0, 2.0, 0.0), 0.17603266338214976),
+    ("bigaussian_pdf", (1.0, 2.0, 1.0, 2.0, 0.3, 0.0, 0.0), 0.038654206411149333),
     ("gaussian_cdf", (1.0, 2.0, 0.0), 0.69146246127401301),
     ("gaussian_cdf_c", (1.0, 2.0, 0.0), 0.30853753872598694),
     ("gaussian_quantile", (0.3, 1.0), -0.52440051270804089),
